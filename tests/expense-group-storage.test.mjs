@@ -15,8 +15,9 @@ test('expense group migration preserves entries and classifies only existing exp
   `);
   const before = sqlite.prepare('SELECT * FROM transactions ORDER BY id').all();
   sqlite.exec(readFileSync(new URL('../migrations/0012_expense_group.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../migrations/0013_personal_expense_groups.sql', import.meta.url), 'utf8'));
   const after = sqlite.prepare('SELECT * FROM transactions ORDER BY id').all();
-  assert.deepEqual(after.map(({ expense_group }) => expense_group), ['usual', 'usual', null]);
+  assert.deepEqual(after.map(({ expense_group }) => expense_group), ['usual', null, null]);
   assert.deepEqual(after.map(({ expense_group, ...entry }) => entry), before.map((entry) => ({ ...entry })));
   for (const group of ['usual', 'luxury', 'charity']) {
     sqlite.prepare('UPDATE transactions SET expense_group = ? WHERE id = 1').run(group);

@@ -137,13 +137,14 @@ test('all direct edits persist once with recomputed income category and refreshe
   expect(state.reads).toBeGreaterThan(1);
 });
 
-test('changing scope recomputes business expense category', async ({ page }) => {
+test('changing scope clears business expense group and recomputes category', async ({ page }) => {
   const state = await setup(page);
   const dialog = await recordAndReview(page);
   await dialog.getByRole('button', { name: 'Business', exact: true }).click();
+  await expect(dialog.getByRole('group', { name: 'Expense group' })).toHaveCount(0);
   await confirm(dialog).click();
   await expect(dialog).not.toBeVisible();
-  expect(state.writes[0]).toMatchObject({ type: 'expense', scope: 'business', category: 'Business' });
+  expect(state.writes[0]).toMatchObject({ type: 'expense', scope: 'business', category: 'Business', expense_group: null });
 });
 
 test('voice review inherits the expense group and saves the revised selection', async ({ page }) => {

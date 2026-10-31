@@ -122,7 +122,7 @@ export async function importWorkbookBuffer(buffer) {
   const transactions = getSheetData(workbook, 'Transactions');
   for (const item of transactions) {
     const group = item['Expense group'] ?? '';
-    if ((item.Type || 'expense') === 'expense' && group !== '' && !['usual', 'luxury', 'charity'].includes(group)) {
+    if ((item.Type || 'expense') === 'expense' && normalizeScope(item.Scope) === 'personal' && group !== '' && !['usual', 'luxury', 'charity'].includes(group)) {
       throw new Error('Expense group must be usual, luxury, or charity.');
     }
   }
@@ -161,7 +161,7 @@ export async function importWorkbookBuffer(buffer) {
           item.Category || (type === 'income' ? 'Income' : 'Other'),
           type,
           normalizeScope(item.Scope),
-          normalizeExpenseGroup(type, item['Expense group'] || undefined),
+          normalizeExpenseGroup(type, item['Expense group'] || undefined, item.Scope),
           amount,
           item.Notes || null,
         ]

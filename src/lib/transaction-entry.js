@@ -24,7 +24,7 @@ export function validateEntryFields(draft, { requireDescription = true, today = 
   const value = draft || {};
   if (!['income', 'expense'].includes(value.type)) errors.type = 'Choose Income or Expense.';
   if (!['personal', 'business'].includes(value.scope)) errors.scope = 'Choose Personal or Business.';
-  if (value.type === 'expense' && value.expense_group !== undefined && !EXPENSE_GROUPS.includes(value.expense_group)) {
+  if (value.type === 'expense' && value.scope === 'personal' && value.expense_group !== undefined && !EXPENSE_GROUPS.includes(value.expense_group)) {
     errors.expense_group = 'Choose Usual, Luxury, or Charity.';
   }
   const numeric = typeof value.amount === 'number' || (typeof value.amount === 'string' && /^\d+(?:\.\d+)?$/.test(value.amount.trim()));
@@ -49,7 +49,7 @@ export function buildTransactionPayload(draft, options = {}) {
     category: getDefaultCategory(draft.type, draft.scope),
     type: draft.type,
     scope: draft.scope,
-    expense_group: draft.type === 'expense' ? draft.expense_group ?? 'usual' : null,
+    expense_group: draft.type === 'expense' && draft.scope === 'personal' ? draft.expense_group ?? 'usual' : null,
     notes: description.trim(),
     date: draft.date,
     created_at: new Date().toISOString().replace('T', ' ').replace('Z', ''),

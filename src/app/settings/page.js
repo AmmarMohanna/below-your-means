@@ -172,7 +172,7 @@ export default function Settings() {
           transaction.category,
           transaction.type,
           transaction.scope || "personal",
-          transaction.type === "expense" ? transaction.expense_group || "usual" : "",
+          transaction.type === "expense" && transaction.scope !== "business" ? transaction.expense_group || "usual" : "",
           transaction.amount,
           transaction.notes || "",
         ]),

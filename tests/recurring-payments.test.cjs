@@ -201,13 +201,14 @@ test('workbook import preserves expense groups and defaults older workbooks', as
     for (const withGroups of [true, false]) {
       const workbook = XLSX.utils.book_new();
       const rows = [
-        { Date: '2026-09-24', Category: 'Travel', Type: 'expense', Scope: 'business', Amount: 20, Notes: 'Train', ...(withGroups ? { 'Expense group': 'luxury' } : {}) },
+        { Date: '2026-09-24', Category: 'Travel', Type: 'expense', Scope: 'personal', Amount: 20, Notes: 'Train', ...(withGroups ? { 'Expense group': 'luxury' } : {}) },
+        { Date: '2026-09-24', Category: 'Business', Type: 'expense', Scope: 'business', Amount: 30, 'Expense group': 'charity' },
         { Date: '2026-09-24', Category: 'Income', Type: 'income', Scope: 'business', Amount: 50, Notes: 'Consulting', ...(withGroups ? { 'Expense group': 'charity' } : {}) },
       ];
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), 'Transactions');
       await importer.importWorkbookBuffer(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }));
       const transactions = (await db.getDatabaseBackup()).tables.transactions;
-      assert.deepEqual(Array.from(transactions, (row) => row.expense_group), [withGroups ? 'luxury' : 'usual', null]);
+      assert.deepEqual(Array.from(transactions, (row) => row.expense_group), [withGroups ? 'luxury' : 'usual', null, null]);
       assert.equal(transactions[0].category, 'Travel');
     }
   } finally {

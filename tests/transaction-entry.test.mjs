@@ -24,12 +24,12 @@ test('edited values map exactly to persistence and category is recomputed', () =
   assert.equal(buildTransactionPayload(draft).category, 'Other');
 });
 
-test('expense groups remain independent of scope and category, while income has no group', () => {
+test('only personal expenses have groups, while business expenses and income have none', () => {
   assert.equal(buildTransactionPayload(draft).expense_group, 'usual');
   for (const scope of ['personal', 'business']) {
     for (const expense_group of ['usual', 'luxury', 'charity']) {
       const payload = buildTransactionPayload({ ...draft, scope, expense_group });
-      assert.equal(payload.expense_group, expense_group);
+      assert.equal(payload.expense_group, scope === 'personal' ? expense_group : null);
       assert.equal(payload.scope, scope);
       assert.equal(payload.category, scope === 'business' ? 'Business' : 'Other');
       assert.equal(buildTransactionPayload({ ...draft, type: 'income', expense_group }).expense_group, null);
@@ -98,7 +98,11 @@ test('POST preserves each expense group, defaults older clients, and clears grou
   for (const expense_group of [null, '', 'other', {}, 2]) {
     assert.equal((await post(request({ ...body, expense_group }))).status, 400);
   }
-  assert.equal(writes.length, 5);
+  for (const expense_group of ['charity', null, 'other']) {
+    assert.equal((await post(request({ ...body, scope: 'business', expense_group }))).status, 200);
+    assert.equal(writes.at(-1).expense_group, null);
+  }
+  assert.equal(writes.length, 8);
 });
 
 test('POST failures are sanitized and identify an uncertain write without retrying', async () => {

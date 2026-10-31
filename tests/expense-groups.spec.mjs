@@ -37,22 +37,21 @@ test('visible expense choices save each group and retain it after reload', async
   await page.screenshot({ path: testInfo.outputPath('expense-choices.png'), fullPage: true });
 
   for (const label of ['Usual', 'Luxury', 'Charity']) {
-    await form.getByRole('button', { name: 'Business', exact: true }).click();
     await form.getByRole('button', { name: label, exact: true }).click();
     await form.getByLabel('Amount in US dollars', { exact: true }).fill('12.50');
     await form.getByLabel('Description', { exact: true }).fill(`${label} purchase`);
     await page.getByRole('button', { name: 'Add entry', exact: true }).click();
     const row = page.locator('article').filter({ hasText: `${label} purchase` });
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: `${label} purchase Business`, exact: true }).click();
-    await expect(row).toContainText(`${label} · Business`);
-    expect(state.writes.at(-1)).toMatchObject({ expense_group: label.toLowerCase(), scope: 'business', type: 'expense' });
+    await row.getByRole('button', { name: `${label} purchase`, exact: true }).click();
+    await expect(row).toContainText(`${label} · Other`);
+    expect(state.writes.at(-1)).toMatchObject({ expense_group: label.toLowerCase(), scope: 'personal', type: 'expense' });
     await expect(form.getByRole('button', { name: 'Usual', exact: true })).toHaveAttribute('aria-pressed', 'true');
   }
   await page.reload();
   const charity = page.locator('article').filter({ hasText: 'Charity purchase' });
-  await charity.getByRole('button', { name: 'Charity purchase Business', exact: true }).click();
-  await expect(charity).toContainText('Charity · Business');
+  await charity.getByRole('button', { name: 'Charity purchase', exact: true }).click();
+  await expect(charity).toContainText('Charity · Other');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -68,4 +67,24 @@ test('income hides expense groups and saves without one', async ({ page }) => {
   await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await expect(page.getByText('Entry added.', { exact: true })).toBeVisible();
   expect(state.writes[0]).toMatchObject({ type: 'income', expense_group: null });
+});
+
+
+test('business expenses hide groups and save without a group', async ({ page }) => {
+  const state = await setup(page);
+  await page.getByRole('button', { name: 'Luxury', exact: true }).click();
+  await page.getByRole('button', { name: 'Business', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Expense group' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Personal', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Luxury', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Business', exact: true }).click();
+  await page.getByLabel('Amount in US dollars', { exact: true }).fill('25');
+  await page.getByLabel('Description', { exact: true }).fill('Office supplies');
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await expect(page.getByText('Entry added.', { exact: true })).toBeVisible();
+  expect(state.writes[0]).toMatchObject({ type: 'expense', scope: 'business', expense_group: null });
+  await page.reload();
+  const row = page.locator('article').filter({ hasText: 'Office supplies' });
+  await row.getByRole('button', { name: 'Office supplies Business', exact: true }).click();
+  await expect(row).not.toContainText(/Usual|Luxury|Charity/);
 });

@@ -505,7 +505,7 @@ export default function VoiceEntry({ selectedDate, scope, expenseGroup = "usual"
             </div>
             {fieldErrors.scope && <p id="voice-scope-error" className={styles.fieldError}>{fieldErrors.scope}</p>}
           </div>
-          {draft.type === "expense" && <div className={styles.field}>
+          {draft.type === "expense" && draft.scope === "personal" && <div className={styles.field}>
             <div className={`${entryStyles.segmented} ${styles.choices}`} role="group" aria-label="Expense group" aria-describedby={fieldErrors.expense_group ? "voice-expense-group-error" : undefined}>
               {["usual", "luxury", "charity"].map((value) => <button key={value} type="button" aria-pressed={draft.expense_group === value} disabled={fieldsLocked}
                 className={`${entryStyles.segment} ${draft.expense_group === value ? entryStyles.segmentActive : ""}`}

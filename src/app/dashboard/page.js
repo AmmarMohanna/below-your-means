@@ -350,7 +350,7 @@ export default function Dashboard() {
           <input aria-label="Description" type="text" className={styles.textInput} disabled={isSubmitting}
             placeholder={type === "income" ? "Who paid you?" : "What was it for?"}
             value={description} autoCapitalize="sentences" maxLength={MAX_DESCRIPTION_LENGTH} onChange={(event) => setDescription(capitalizeDescription(event.target.value))} />
-          {type === "expense" && <div className={styles.expenseGroup} role="group" aria-label="Expense group">
+          {type === "expense" && scope === "personal" && <div className={styles.expenseGroup} role="group" aria-label="Expense group">
             <div className={styles.segmented}>
               {Object.entries(expenseGroupLabels).map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={expenseGroup === value} disabled={isSubmitting}
@@ -436,7 +436,7 @@ export default function Dashboard() {
                 {transaction.type === "income" ? "+" : "−"}${amountsHidden ? HIDDEN_AMOUNT : Number(transaction.amount).toFixed(2)}
               </strong>
               {expandedTransactionIds.includes(transaction.id) && <div className={styles.transactionDetail}>
-                {transaction.type === "expense" && <>{expenseGroupLabels[transaction.expense_group || "usual"]} · </>}
+                {transaction.type === "expense" && transaction.scope !== "business" && <>{expenseGroupLabels[transaction.expense_group || "usual"]} · </>}
                 {transaction.category} · {formatDisplayDate(transaction.date)}
               </div>}
             </article>
