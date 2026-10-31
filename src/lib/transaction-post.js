@@ -45,6 +45,7 @@ export function createTransactionPost({ isAuthenticated, addTransaction }) {
         amount: data.amount,
         type: data.type,
         scope: data.scope,
+        expense_group: data.expense_group,
         description: data.notes === undefined ? '' : data.notes,
         currency: data.currency,
         date: data.date,

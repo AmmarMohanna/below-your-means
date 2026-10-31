@@ -2,7 +2,7 @@
   min-height: 100vh;
   max-width: var(--app-max-width);
   margin: 0 auto;
-  padding: 20px var(--page-gutter) var(--page-bottom-space);
+  padding: var(--page-top-space) var(--page-gutter) var(--page-bottom-space);
 }
 
 .monthSelect {
@@ -19,7 +19,7 @@
 .filters {
   display: flex;
   gap: 4px;
-  margin: 0 0 18px;
+  margin: 0 0 16px;
 }
 
 .filters button {
@@ -84,7 +84,7 @@
 }
 
 .savings {
-  margin-bottom: 17px;
+  margin-bottom: 16px;
 }
 
 .savingsTotal {
@@ -191,7 +191,7 @@
 }
 
 .largest {
-  margin-top: 17px;
+  margin-top: 16px;
 }
 
 .list {
@@ -261,8 +261,10 @@
 
 .filters{padding:4px;border-radius:15px;background:var(--card-solid)}
 .filters button{flex:1}
-.outflow{padding:24px;border:0;border-radius:18px;background:var(--card-solid)}
-.panel{border:0;padding:22px}
+.outflow{padding:20px;border:0;border-radius:18px;background:var(--card-solid);margin-bottom:16px}
+.panel{border:0;padding:20px}
 .chartScroll{overflow-x:auto;padding-inline:8px;padding-bottom:4px}
 .chart{min-width:calc(var(--month-count) * 48px)}
 .monthLabel{min-height:44px;padding-top:8px}
+
+@media(max-width:430px){.outflow,.panel{padding:16px}}

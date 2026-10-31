@@ -157,9 +157,75 @@ After deploying, open the Cloudflare URL in iPhone Safari and verify:
 - Login works and redirects to `/dashboard`.
 - Share -> Add to Home Screen creates the app icon.
 - The installed app opens in standalone mode.
-- Dashboard, Money, Life, and Settings tabs render without sideways scrolling.
+- Entries, Money, Life, Dashboard, and Settings render without sideways scrolling.
 
 The app already ships `public/manifest.json`, Apple web-app metadata, and SVG icons.
+
+## Background reminder notifications
+
+The app sends Web Push from a scheduled Worker every five minutes. Each active due reminder sends once per device and due timestamp.
+Marking a reminder Done starts its next interval. Sending an alert does not change the reminder.
+Device settings, Focus, network access, and the push provider can delay delivery.
+
+The custom `worker.js` forwards web requests to OpenNext and handles the cron schedule.
+Migration `0011_web_push.sql` adds device subscriptions and delivery records. It does not change financial records.
+The sender skips work when push secrets are missing. Each instance needs its own VAPID key pair and device subscriptions.
+
+Generate keys once in a private location outside the repository:
+
+```bash
+node scripts/generate-push-keys.mjs /absolute/private/bym-push-keys.json
+```
+
+The script creates a file with owner-only permissions. It never prints keys and refuses to replace an existing file.
+The file contains `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT`.
+Use a valid contact email or HTTPS URL for `VAPID_SUBJECT`.
+Keep the private key server-side. Keep the same pair across deployments to preserve device subscriptions.
+
+After approval to deploy, apply the migration and upload keys to the selected instance:
+
+```bash
+# Ammar only
+npm run d1:migrate:remote
+npx wrangler secret bulk /absolute/private/bym-push-keys.json --config wrangler.jsonc
+npx opennextjs-cloudflare build --config wrangler.jsonc --dangerouslyUseUnsupportedNextVersion
+npx opennextjs-cloudflare deploy --config wrangler.jsonc
+```
+
+For Karim, generate a separate key file and select `wrangler.karim.jsonc` with its migration command.
+Never import another instance's key file or device subscriptions.
+Cloudflare can take several minutes to apply a changed cron schedule.
+
+On iPhone or iPad with iOS 16.4 or later:
+
+1. Add the app to the Home Screen from Safari.
+2. Open the Home Screen app.
+3. Open Settings, then tap Enable reminders.
+4. Allow notifications when iOS asks.
+5. Tap Send test notification.
+6. Close the app and verify the alert.
+7. Tap the alert and verify that Life opens.
+
+The app preloads its service worker and public key before enabling the button.
+The tap directly starts subscription, preserving the iOS permission gesture.
+Blocked permission shows instructions for device Settings. Missing server setup shows a separate status.
+Disable on this device removes the server registration and browser subscription. Logout stops this device's notifications first.
+Password, session-secret, or VAPID-public-key changes invalidate old registrations.
+
+Subscriptions and encryption keys stay outside financial exports and audit history.
+The service worker does not cache financial pages or provide offline entry.
+Delivery leases prevent concurrent cron runs from sending the same occurrence together.
+Temporary failures use bounded retries; expired endpoints are removed. Stable notification tags reduce duplicates after uncertain provider responses.
+Provider acceptance does not prove device display. Physical iPhone verification remains necessary.
+
+Validation:
+
+```bash
+node --test tests/push-server.test.mjs tests/push-dispatch.test.mjs tests/push-worker.test.mjs
+npx playwright test tests/push-notifications.spec.mjs
+```
+
+Browser tests mock push APIs. Unit tests verify encryption, VAPID signatures, scheduling, duplicate control, endpoint validation, and revocation.
 
 ## Voice entry setup
 

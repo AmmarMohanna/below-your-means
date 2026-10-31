@@ -1,6 +1,7 @@
 import { getTodayBeirut } from './date.js';
 
 export const MAX_DESCRIPTION_LENGTH = 500;
+export const EXPENSE_GROUPS = ['usual', 'luxury', 'charity'];
 
 export function capitalizeDescription(value) {
   if (typeof value !== 'string') return value;
@@ -23,6 +24,9 @@ export function validateEntryFields(draft, { requireDescription = true, today = 
   const value = draft || {};
   if (!['income', 'expense'].includes(value.type)) errors.type = 'Choose Income or Expense.';
   if (!['personal', 'business'].includes(value.scope)) errors.scope = 'Choose Personal or Business.';
+  if (value.type === 'expense' && value.expense_group !== undefined && !EXPENSE_GROUPS.includes(value.expense_group)) {
+    errors.expense_group = 'Choose Usual, Luxury, or Charity.';
+  }
   const numeric = typeof value.amount === 'number' || (typeof value.amount === 'string' && /^\d+(?:\.\d+)?$/.test(value.amount.trim()));
   const amount = numeric ? Number(value.amount) : NaN;
   if (!Number.isFinite(amount) || amount < 0.01 || amount > Number.MAX_SAFE_INTEGER / 100 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) {
@@ -45,6 +49,7 @@ export function buildTransactionPayload(draft, options = {}) {
     category: getDefaultCategory(draft.type, draft.scope),
     type: draft.type,
     scope: draft.scope,
+    expense_group: draft.type === 'expense' ? draft.expense_group ?? 'usual' : null,
     notes: description.trim(),
     date: draft.date,
     created_at: new Date().toISOString().replace('T', ' ').replace('Z', ''),

@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { isValidDateOnly } from './date.js';
 
-import { normalizeScope, runSql, runWithoutAudit } from './db.js';
+import { normalizeExpenseGroup, normalizeScope, runSql, runWithoutAudit } from './db.js';
 
 function getSheetData(workbook, sheetName) {
   if (!workbook.SheetNames.includes(sheetName)) {
@@ -119,6 +119,13 @@ async function resetImportTarget() {
 
 export async function importWorkbookBuffer(buffer) {
   const workbook = XLSX.read(buffer, { type: 'buffer' });
+  const transactions = getSheetData(workbook, 'Transactions');
+  for (const item of transactions) {
+    const group = item['Expense group'] ?? '';
+    if ((item.Type || 'expense') === 'expense' && group !== '' && !['usual', 'luxury', 'charity'].includes(group)) {
+      throw new Error('Expense group must be usual, luxury, or charity.');
+    }
+  }
 
   const summary = {
     backupPath: null,
@@ -140,21 +147,21 @@ export async function importWorkbookBuffer(buffer) {
   await runWithoutAudit(async () => {
     await resetImportTarget();
 
-    const transactions = getSheetData(workbook, 'Transactions');
     for (const item of transactions) {
       const type = item.Type || 'expense';
       const amount = parseFloat(item.Amount) || 0;
 
       await runSql(
         `
-          INSERT INTO transactions (date, category, type, scope, amount, notes)
-          VALUES (?, ?, ?, ?, ?, ?)
+          INSERT INTO transactions (date, category, type, scope, expense_group, amount, notes)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
         `,
         [
           item.Date || new Date().toISOString().slice(0, 10),
           item.Category || (type === 'income' ? 'Income' : 'Other'),
           type,
           normalizeScope(item.Scope),
+          normalizeExpenseGroup(type, item['Expense group'] || undefined),
           amount,
           item.Notes || null,
         ]

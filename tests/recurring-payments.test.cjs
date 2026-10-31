@@ -172,3 +172,84 @@ test('unchecking also requires authentication', async () => {
   assert.equal((await route.DELETE(null, { params: Promise.resolve({ id: '1' }) })).status, 401);
   sqlite.close();
 });
+
+test('transaction groups survive database writes, completion, backup, and undo', async () => {
+  const { db, sqlite } = await harness();
+  try {
+    const entry = { amount: 15, category: 'Other', type: 'expense', scope: 'personal', notes: 'Gift', date: '2026-09-24' };
+    const saved = await db.addTransaction({ ...entry, expense_group: 'charity' });
+    await db.addTransaction(entry);
+    const payable = await db.addPayable({ source: 'Bill', pay_date: entry.date, amount: 30 });
+    await db.completePayable(payable.lastInsertRowid);
+    const expected = await db.addExpectedMoney({ source: 'Consulting', expected_date: entry.date, amount: 200 });
+    await db.completeExpectedMoney(expected.lastInsertRowid);
+    const rows = (await db.getDatabaseBackup()).tables.transactions;
+    assert.deepEqual(Array.from(rows, (row) => row.expense_group), ['charity', 'usual', 'usual', null]);
+    await db.deleteTransaction(saved.lastInsertRowid);
+    const deletion = sqlite.prepare("SELECT id FROM audit_log WHERE table_name = 'transactions' AND action = 'delete' ORDER BY id DESC LIMIT 1").get();
+    await db.undoAuditEntry(deletion.id);
+    assert.equal(sqlite.prepare('SELECT expense_group FROM transactions WHERE id = ?').get(saved.lastInsertRowid).expense_group, 'charity');
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('workbook import preserves expense groups and defaults older workbooks', async () => {
+  const XLSX = require('xlsx');
+  const { db, importer, sqlite } = await harness();
+  try {
+    for (const withGroups of [true, false]) {
+      const workbook = XLSX.utils.book_new();
+      const rows = [
+        { Date: '2026-09-24', Category: 'Travel', Type: 'expense', Scope: 'business', Amount: 20, Notes: 'Train', ...(withGroups ? { 'Expense group': 'luxury' } : {}) },
+        { Date: '2026-09-24', Category: 'Income', Type: 'income', Scope: 'business', Amount: 50, Notes: 'Consulting', ...(withGroups ? { 'Expense group': 'charity' } : {}) },
+      ];
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), 'Transactions');
+      await importer.importWorkbookBuffer(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }));
+      const transactions = (await db.getDatabaseBackup()).tables.transactions;
+      assert.deepEqual(Array.from(transactions, (row) => row.expense_group), [withGroups ? 'luxury' : 'usual', null]);
+      assert.equal(transactions[0].category, 'Travel');
+    }
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('invalid expense groups stop both workbook import paths before existing data changes', async () => {
+  const XLSX = require('xlsx');
+  const fs = require('node:fs');
+  const { spawnSync } = require('node:child_process');
+  const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'bym-invalid-group-'));
+  const { db, importer, sqlite } = await harness();
+  try {
+    await db.addTransaction({ amount: 15, category: 'Other', type: 'expense', scope: 'personal', expense_group: 'charity', date: '2026-09-24' });
+    await db.addRecurring({ target: 'Internet', type: 'Home', amount: 30 });
+    const before = JSON.stringify((await db.getDatabaseBackup()).tables);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([
+      { Date: '2026-09-24', Type: 'expense', Amount: 20, 'Expense group': 'usual' },
+      { Date: '2026-09-24', Type: 'expense', Amount: 40, 'Expense group': 'invalid' },
+    ]), 'Transactions');
+    const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    await assert.rejects(importer.importWorkbookBuffer(buffer), /Expense group must be/);
+    assert.equal(JSON.stringify((await db.getDatabaseBackup()).tables), before);
+
+    const workbookPath = path.join(directory, 'invalid.xlsx');
+    const databasePath = path.join(directory, 'existing.db');
+    fs.writeFileSync(workbookPath, buffer);
+    const existing = new Database(databasePath);
+    existing.exec("CREATE TABLE transactions (notes TEXT); INSERT INTO transactions VALUES ('Keep this entry')");
+    existing.close();
+    const originalDatabase = fs.readFileSync(databasePath);
+    const result = spawnSync(process.execPath, [path.join(root, 'scripts/import-excel.js'), workbookPath], {
+      env: { ...process.env, DATABASE_PATH: databasePath }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Expense group must be/);
+    assert.deepEqual(fs.readFileSync(databasePath), originalDatabase);
+    assert.equal(fs.existsSync(`${databasePath}.bak`), false);
+  } finally {
+    sqlite.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

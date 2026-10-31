@@ -22,14 +22,14 @@ A personal life management app designed for self-hosting. Track expenses, manage
 
 ## ✨ Features
 
-### 📊 Today — Daily Expense Tracking
+### 📊 Entries: Income and Expense Tracking
 - Quick-add income and expenses with automatic internal categories
-- Voice entry on Today: record, review/edit in a modal, then explicitly confirm
+- Voice entry on Entries: record, review/edit in a modal, then explicitly confirm
 - Visible date picker, day controls, and a Today shortcut for past entries
 - History groups income and expenses by day, with a month filter and earlier entries on demand
 - Daily and monthly spending totals
 
-### 💰 Accounts — Complete Financial Picture
+### 💰 Money: Balances and Payments
 - **Current Money** — Where your money is (bank, cash, etc.)
 - **Expected Money** — Incoming payments with due dates
 - **Payables** — What you owe and when
@@ -37,17 +37,18 @@ A personal life management app designed for self-hosting. Track expenses, manage
 - **Savings** — Current cash savings, AUB Pension, gold (24K, 21K), and silver with live price fetching
 - **Savings** — Keep an independent list of planned savings alongside pension and metal holdings
 
-### 🌙 Lifestyle — Personal Habits
+### 🌙 Life: Personal Habits
 - **Prayer Tracker** — Track missed prayers (Soboh, Dohor, Aaser, Maghreb, Ishaa, Ayaat) with +/- counters
 - **Gym Tracker** — Log training days, compare weekly averages, and quickly record today's workout
 - **Custom Reminders** — Add/edit/remove reminders, mark as done to restart timer, pause/resume anytime
+- **iPhone notifications** — Enable reminders from Settings in the installed Home Screen app. Send a test notification or disable this device.
 
 ### 📈 Dashboard — Spending & Savings
 - Monthly recorded outflow with comparable prior-period totals
 - Personal/business filters and monthly trends
 - All expenses over $200 in the selected month, highest first
-- Expected year-end savings from current holdings and dated savings plans
-- Today, Money, Life, Dashboard navigation with a distinct color for each page
+- Expected savings from current holdings plus all planned savings amounts
+- Entries, Money, Life, and Dashboard navigation with one consistent style
 
 ### ⚙️ Settings & Data
 - **Excel Export** — Download all data (transactions, accounts, savings, prayers, gym, reminders) as multi-sheet Excel file
@@ -56,7 +57,8 @@ A personal life management app designed for self-hosting. Track expenses, manage
 
 ### 📱 PWA Support
 - Install on iPhone/Android for native app experience
-- Works offline for viewing
+- Background reminder notifications after Web Push setup
+- Offline viewing and entry are not supported
 
 ---
 
@@ -118,7 +120,7 @@ Deploying does not run D1 migrations or data imports. Run those commands only wh
 
 ### Voice entry
 
-On Today, select a date and Personal/Business scope, then tap the microphone beside **Add entry**. Stop automatically transcribes and interprets one transaction. **Review your entry** opens with editable type, USD amount, description, scope, and date. Only **Confirm and add** writes a transaction. Cancel discards the voice draft and preserves manual input. Expand the transcript to correct it; replacing the draft after interpretation is an explicit action.
+On Entries, select a date and Personal/Business scope, then tap the microphone beside **Add entry**. Stop automatically transcribes and interprets one transaction. **Review your entry** opens with editable type, USD amount, description, scope, and date. Only **Confirm and add** writes a transaction. Cancel discards the voice draft and preserves manual input. Expand the transcript to correct it; replacing the draft after interpretation is an explicit action.
 
 Missing amounts or other unresolved fields can be corrected directly. Non-USD amounts require a USD amount entered by you; the app never converts currency. Multiple transactions require a new recording of one transaction. Dates cannot be in the future. Recording lasts up to 60 seconds, uses a supported MP4/WebM audio format, and requires a secure browser context (HTTPS, or localhost during development).
 

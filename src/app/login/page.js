@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./login.module.css";
 
@@ -8,10 +8,13 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const router = useRouter();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || !password) return;
+    submittingRef.current = true;
     setLoading(true);
     setError("");
 
@@ -26,23 +29,32 @@ export default function Login() {
         router.push("/dashboard");
         router.refresh();
       } else {
-        setError("Invalid password");
+        setError(response.status === 401 ? "Incorrect password. Try again." : "Could not sign in. Try again.");
       }
     } catch (err) {
-      setError("An error occurred");
+      setError("Could not connect. Check your connection and try again.");
     } finally {
       setLoading(false);
+      submittingRef.current = false;
     }
   };
 
   return (
-    <div className={styles.container}>
+    <main className={styles.container}>
       <div className={styles.card}>
         <h1 className={styles.logo}>BelowYourMeans</h1>
 
-        <form onSubmit={handleSubmit} className={styles.form}>
+        <form onSubmit={handleSubmit} className={styles.form} aria-busy={loading}>
+          <label htmlFor="login-password" className={styles.label}>Password</label>
           <input
+            id="login-password"
+            name="password"
             type="password"
+            autoComplete="current-password"
+            required
+            disabled={loading}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "login-error" : undefined}
             placeholder="Enter password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -50,17 +62,17 @@ export default function Login() {
             autoFocus
           />
 
-          {error && <p className={styles.error}>{error}</p>}
+          {error && <p id="login-error" className={styles.error} role="alert">{error}</p>}
 
           <button
             type="submit"
             className={styles.button}
             disabled={loading || !password}
           >
-            {loading ? "..." : "Enter"}
+            {loading ? "Signing in…" : "Sign in"}
           </button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
+import { HIDDEN_AMOUNT, useMoneyVisibility } from "@/components/MoneyVisibility";
 import BottomNav from "@/components/BottomNav";
 import styles from "./analytics.module.css";
 
-const money = (value) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value);
-const compactMoney = (value) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(value);
+const displayMoney = (value) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value);
+const displayCompactMoney = (value) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(value);
 const dateLabel = (value, options) => new Date(`${value}T12:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...options });
 const monthLabel = (value) => dateLabel(`${value}-01`, { month: "short", year: "numeric" });
 
@@ -22,6 +23,9 @@ function comparisonLabel(data) {
 }
 
 export default function Analytics() {
+  const { amountsHidden } = useMoneyVisibility();
+  const money = (value) => amountsHidden ? HIDDEN_AMOUNT : displayMoney(value);
+  const compactMoney = (value) => amountsHidden ? HIDDEN_AMOUNT : displayCompactMoney(value);
   const router = useRouter();
   const [month, setMonth] = useState("");
   const [scope, setScope] = useState("all");
@@ -84,11 +88,11 @@ export default function Analytics() {
           <section className={styles.outflow} aria-labelledby="outflow-label">
             <h2 id="outflow-label" className={styles.label}>Recorded outflow{data.period.isPartial ? ` · 1–${Number(data.period.end.slice(8, 10))} ${dateLabel(data.period.end, { month: "short" })}` : ""}</h2>
             <p className={styles.total}>{money(data.total)}</p>
-            <p className={styles.supporting}>{comparisonLabel(data)}</p>
+            <p className={styles.supporting}>{amountsHidden ? HIDDEN_AMOUNT : comparisonLabel(data)}</p>
           </section>
 
           <section className={`${styles.panel} ${styles.savings}`} aria-labelledby="savings-title">
-            <h2 id="savings-title">Planned savings</h2>
+            <h2 id="savings-title">Expected savings</h2>
             <p className={styles.savingsTotal}>{money(data.savings.expected)}</p>
             <p className={styles.supporting}>{money(data.savings.current)} saved + {money(data.savings.additions)} planned</p>
             <p className={styles.savingsNote}>Excludes pension · stored metal prices</p>

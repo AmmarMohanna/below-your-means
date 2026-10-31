@@ -3,6 +3,8 @@
   "short_name": "BelowYourMeans",
   "description": "Personal expense tracking made simple",
   "start_url": "/dashboard",
+  "id": "/dashboard",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f2f3f5",
   "theme_color": "#f2f3f5",

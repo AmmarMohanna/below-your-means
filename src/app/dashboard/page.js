@@ -2,14 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 import BottomNav from "@/components/BottomNav";
 import AppHeader from "@/components/AppHeader";
+import AppIcon from "@/components/AppIcon";
+import { HIDDEN_AMOUNT, useMoneyVisibility } from "@/components/MoneyVisibility";
 import VoiceEntry from "@/components/VoiceEntry";
 import { getTodayBeirut, isValidDateOnly } from "@/lib/date";
 import { buildTransactionPayload, capitalizeDescription, MAX_DESCRIPTION_LENGTH } from "@/lib/transaction-entry";
 
 import styles from "./dashboard.module.css";
+
+const expenseGroupLabels = { usual: "Usual", luxury: "Luxury", charity: "Charity" };
 
 function formatDisplayDate(date, includeYear = false) {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
@@ -42,7 +47,7 @@ function summarizeTransactions(transactions) {
   }, { income: 0, expense: 0 });
 }
 
-function formatMoney(value, fractionDigits = 0) {
+function displayMoney(value, fractionDigits = 0) {
   return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
@@ -50,6 +55,8 @@ function formatMoney(value, fractionDigits = 0) {
 }
 
 export default function Dashboard() {
+  const { amountsHidden } = useMoneyVisibility();
+  const formatMoney = (...args) => amountsHidden ? HIDDEN_AMOUNT : displayMoney(...args);
   const router = useRouter();
   const [transactions, setTransactions] = useState([]);
   const [reminders, setReminders] = useState([]);
@@ -60,18 +67,17 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [notificationPermission, setNotificationPermission] = useState("default");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [type, setType] = useState("expense");
   const [scope, setScope] = useState("personal");
+  const [expenseGroup, setExpenseGroup] = useState("usual");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [manualSaveUncertain, setManualSaveUncertain] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [expandedTransactionIds, setExpandedTransactionIds] = useState([]);
-  const notifiedReminderIds = useRef(new Set());
   const manualSavingRef = useRef(false);
   const manualRequestRef = useRef(null);
 
@@ -109,11 +115,6 @@ export default function Dashboard() {
   useEffect(() => {
     fetchTransactions();
   }, [fetchTransactions]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    setNotificationPermission(Notification.permission);
-  }, []);
 
   useEffect(() => {
     setSelectedIds([]);
@@ -164,7 +165,10 @@ export default function Dashboard() {
   const hasVisibleEntries = visibleGroups.some((group) => group.entries.length > 0);
 
   const changeSelectedDate = (value) => {
-    if (isValidDateOnly(value) && value <= getTodayBeirut()) setSelectedDate(value);
+    if (isValidDateOnly(value) && value <= getTodayBeirut()) {
+      setSelectedDate(value);
+      setEntriesView("day");
+    }
   };
 
   const moveDay = (offset) => {
@@ -198,7 +202,7 @@ export default function Dashboard() {
     if (manualSavingRef.current || manualSaveUncertain) return;
     let payload;
     try {
-      payload = buildTransactionPayload({ amount, description, type, scope, date: selectedDateValue }, { requireDescription: false });
+      payload = buildTransactionPayload({ amount, description, type, scope, expense_group: expenseGroup, date: selectedDateValue }, { requireDescription: false });
     } catch (failure) {
       setError(failure.message);
       return;
@@ -231,6 +235,7 @@ export default function Dashboard() {
       setDescription("");
       setType("expense");
       setScope("personal");
+      setExpenseGroup("usual");
       await fetchTransactions();
       setNotice("Entry added.");
     } catch (failure) {
@@ -278,12 +283,6 @@ export default function Dashboard() {
     }
   };
 
-  const requestNotificationPermission = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    const permission = await Notification.requestPermission();
-    setNotificationPermission(permission);
-  };
-
   const handleReminderAction = async (id, action) => {
     try {
       const response = await fetch("/api/reminders", {
@@ -303,44 +302,44 @@ export default function Dashboard() {
     }
   };
 
-  useEffect(() => {
-    if (notificationPermission !== "granted" || dueReminders.length === 0) return;
-
-    dueReminders.forEach((reminder) => {
-      if (notifiedReminderIds.current.has(reminder.id)) return;
-      new Notification("Reminder Due", { body: reminder.title });
-      notifiedReminderIds.current.add(reminder.id);
-    });
-  }, [dueReminders, notificationPermission]);
-
-  useEffect(() => {
-    const dueSet = new Set(dueReminders.map((reminder) => reminder.id));
-    notifiedReminderIds.current.forEach((id) => {
-      if (!dueSet.has(id)) {
-        notifiedReminderIds.current.delete(id);
-      }
-    });
-  }, [dueReminders]);
-
   if (loading) return <div className={styles.loading} role="status">Loading entries…</div>;
 
   return (
     <main className={styles.container}>
-      <AppHeader title="Today" />
+      <AppHeader title="Entries" />
       {error && <div className={styles.error} role="alert">{error}<button type="button" onClick={fetchTransactions}>Retry</button></div>}
-      <div className={styles.summaryStrip}>
+      <div className={styles.summaryStrip} role="group" aria-label="Monthly totals">
         <span className={styles.summaryMonth}>{formatMonth(summaryMonth)}</span>
-        <div><span className={styles.summaryLabel}>Month out</span><strong className={styles.summaryValue}>${formatMoney(monthlySummary.expense)}</strong></div>
-        <div><span className={styles.summaryLabel}>Month in</span><strong className={styles.summaryValue}>${formatMoney(monthlySummary.income)}</strong></div>
+        <div><span className={styles.summaryLabel}>Expenses</span><strong className={styles.summaryValue}>${formatMoney(monthlySummary.expense)}</strong></div>
+        <div><span className={styles.summaryLabel}>Income</span><strong className={styles.summaryValue}>${formatMoney(monthlySummary.income)}</strong></div>
+      </div>
+      <div className={styles.dateNavigation} role="group" aria-label="Selected day">
+        <button type="button" className={styles.dateArrow} aria-label="Previous day" disabled={isSubmitting} onClick={() => moveDay(-1)}><AppIcon name="chevron" size={18} style={{ transform: "rotate(180deg)" }} /></button>
+        <label className={styles.browseDate}>
+          <span>{formatDisplayDate(selectedDate, true)}</span>
+          <input aria-label="Selected date" type="date" form="manual-entry-form" className={styles.dateInput} value={selectedDate}
+            max={todayDate} required disabled={isSubmitting} onChange={(event) => changeSelectedDate(event.target.value)} />
+        </label>
+        <button type="button" className={styles.dateArrow} aria-label="Next day" disabled={selectedDate >= todayDate || isSubmitting} onClick={() => moveDay(1)}><AppIcon name="chevron" size={18} /></button>
+        <button type="button" className={styles.todayButton} disabled={(selectedDate === todayDate && entriesView === "day") || isSubmitting} onClick={() => changeSelectedDate(todayDate)}>Today</button>
       </div>
       <div className={styles.entryCard}>
         <form id="manual-entry-form" className={styles.entryFields} onSubmit={handleSubmit}>
-          <div className={styles.segmented} aria-label="Entry type">
-            {["expense", "income"].map((value) => (
-              <button key={value} type="button" aria-pressed={type === value} disabled={isSubmitting}
-                className={`${styles.segment} ${type === value ? styles.segmentActive : ""}`}
-                onClick={() => setType(value)}>{value === "expense" ? "Expense" : "Income"}</button>
-            ))}
+          <div className={styles.entryChoices}>
+            <div className={styles.segmented} role="group" aria-label="Entry type">
+              {["expense", "income"].map((value) => (
+                <button key={value} type="button" aria-pressed={type === value} disabled={isSubmitting}
+                  className={`${styles.segment} ${type === value ? styles.segmentActive : ""}`}
+                  onClick={() => setType(value)}>{value === "expense" ? "Expense" : "Income"}</button>
+              ))}
+            </div>
+            <div className={styles.segmented} role="group" aria-label="Entry scope">
+              {["personal", "business"].map((value) => (
+                <button key={value} type="button" aria-pressed={scope === value} disabled={isSubmitting}
+                  className={`${styles.segment} ${scope === value ? styles.segmentActive : ""}`}
+                  onClick={() => setScope(value)}>{value === "personal" ? "Personal" : "Business"}</button>
+              ))}
+            </div>
           </div>
           <label className={styles.amountInputWrap}>
             <span className={styles.currency}>$</span>
@@ -351,26 +350,21 @@ export default function Dashboard() {
           <input aria-label="Description" type="text" className={styles.textInput} disabled={isSubmitting}
             placeholder={type === "income" ? "Who paid you?" : "What was it for?"}
             value={description} autoCapitalize="sentences" maxLength={MAX_DESCRIPTION_LENGTH} onChange={(event) => setDescription(capitalizeDescription(event.target.value))} />
-          <details className={styles.entryDetails}>
-            <summary>{scope === "business" ? "Business" : "Personal"} · {formatDisplayDate(selectedDate, true)}</summary>
-            <div className={styles.entryOptions}>
-              <select aria-label="Entry scope" className={styles.scopeInput} value={scope} disabled={isSubmitting} onChange={(event) => setScope(event.target.value)}>
-                <option value="personal">Personal</option><option value="business">Business</option>
-              </select>
-              <label className={styles.dateInputWrap}>
-                <span>{formatDisplayDate(selectedDate)}</span>
-                <input aria-label="Entry date" type="date" className={styles.dateInput} value={selectedDate}
-                  max={todayDate} required disabled={isSubmitting}
-                  onChange={(event) => changeSelectedDate(event.target.value)} />
-              </label>
+          {type === "expense" && <div className={styles.expenseGroup} role="group" aria-label="Expense group">
+            <div className={styles.segmented}>
+              {Object.entries(expenseGroupLabels).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={expenseGroup === value} disabled={isSubmitting}
+                  className={`${styles.segment} ${expenseGroup === value ? styles.segmentActive : ""}`}
+                  onClick={() => setExpenseGroup(value)}>{label}</button>
+              ))}
             </div>
-          </details>
+          </div>}
         </form>
         <div className={styles.entryActions}>
           <button type="submit" form="manual-entry-form" className={styles.saveButton} disabled={isSubmitting || manualSaveUncertain || !amount || Number(amount) <= 0}>
             {isSubmitting ? "Adding…" : "Add entry"}
           </button>
-          <VoiceEntry selectedDate={selectedDateValue} scope={scope} disabled={isSubmitting || manualSaveUncertain}
+          <VoiceEntry selectedDate={selectedDateValue} scope={scope} expenseGroup={expenseGroup} disabled={isSubmitting || manualSaveUncertain}
             onSaved={() => { fetchTransactions(); setNotice("Entry added."); }} onCheckEntries={fetchTransactions} />
         </div>
         {manualSaveUncertain && <div className={styles.error} role="alert">
@@ -382,7 +376,7 @@ export default function Dashboard() {
       {dueReminders.length > 0 && (
         <details className={styles.reminderPanel}>
           <summary>{dueReminders.length} {dueReminders.length === 1 ? "reminder due" : "reminders due"}</summary>
-          {notificationPermission === "default" && <button type="button" className={styles.secondaryButton} onClick={requestNotificationPermission}>Enable alerts</button>}
+          <Link className={styles.secondaryButton} href="/settings#notifications">Notification settings</Link>
           {dueReminders.map((reminder) => (
             <div key={reminder.id} className={styles.reminderItem}>
               <span>{reminder.title}</span><div className={styles.reminderActions}>
@@ -403,7 +397,7 @@ export default function Dashboard() {
             {selectionMode ? "Cancel" : "Select"}
           </button>}
         </div>
-        {entriesView === "history" ? (
+        {entriesView === "history" && (
           <label className={styles.historyFilter}>
             <span>Browse entries</span>
             <select aria-label="History month" value={historyMonth} onChange={(event) => setHistoryMonth(event.target.value)}>
@@ -411,17 +405,6 @@ export default function Dashboard() {
               {historyMonths.map((month) => <option key={month} value={month}>{formatMonth(month)}</option>)}
             </select>
           </label>
-        ) : (
-          <div className={styles.dateNavigation}>
-            <button type="button" className={styles.dateArrow} aria-label="Previous day" disabled={isSubmitting} onClick={() => moveDay(-1)}>‹</button>
-            <label className={styles.browseDate}>
-              <span>{formatDisplayDate(selectedDate, true)}</span>
-              <input aria-label="Show entries for date" type="date" className={styles.dateInput} value={selectedDate}
-                max={todayDate} required disabled={isSubmitting} onChange={(event) => changeSelectedDate(event.target.value)} />
-            </label>
-            <button type="button" className={styles.dateArrow} aria-label="Next day" disabled={selectedDate >= todayDate || isSubmitting} onClick={() => moveDay(1)}>›</button>
-            <button type="button" className={styles.todayButton} disabled={selectedDate === todayDate || isSubmitting} onClick={() => changeSelectedDate(todayDate)}>Today</button>
-          </div>
         )}
         {selectionMode && selectedIds.length > 0 && <div className={styles.bulkBar}>
           <span>{selectedIds.length} selected</span><button type="button" className={styles.bulkDeleteButton} onClick={handleBulkDelete} disabled={isBulkDeleting}>
@@ -450,9 +433,10 @@ export default function Dashboard() {
                 {transaction.scope === "business" && <span className={styles.transactionMeta}>Business</span>}
               </button>
               <strong className={`${styles.transactionAmount} ${transaction.type === "income" ? styles.amountIncome : ""}`}>
-                {transaction.type === "income" ? "+" : "−"}${Number(transaction.amount).toFixed(2)}
+                {transaction.type === "income" ? "+" : "−"}${amountsHidden ? HIDDEN_AMOUNT : Number(transaction.amount).toFixed(2)}
               </strong>
               {expandedTransactionIds.includes(transaction.id) && <div className={styles.transactionDetail}>
+                {transaction.type === "expense" && <>{expenseGroupLabels[transaction.expense_group || "usual"]} · </>}
                 {transaction.category} · {formatDisplayDate(transaction.date)}
               </div>}
             </article>

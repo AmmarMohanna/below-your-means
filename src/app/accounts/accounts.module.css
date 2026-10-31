@@ -1,4 +1,4 @@
-.container { min-height: 100vh; max-width: var(--app-max-width); margin: 0 auto; padding: 24px var(--page-gutter) var(--page-bottom-space); }
+.container { min-height: 100vh; max-width: var(--app-max-width); margin: 0 auto; padding: var(--page-top-space) var(--page-gutter) var(--page-bottom-space); }
 .loading { display: grid; place-items: center; min-height: 100vh; }
 .spinner { width: 32px; height: 32px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -18,17 +18,24 @@
 .completeButton { background: var(--primary-light); border-color: var(--border); color: var(--primary-strong); }
 .iconButton { width: 44px; min-width: 44px; padding: 0; font-size: 1rem; }
 .formCard, .metalsCard, .groupCard, .itemCard, .planMetricCard { background: var(--card-bg); border: 1px solid var(--border); border-radius: 18px; min-width: 0; }
-.formCard { display: grid; gap: 12px; padding: 16px; }
-.formGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.formCard { display: grid; gap: 12px; padding: 16px; scroll-margin-top: 16px; }
+.formGrid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
 .formFields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .advanced { border-top: 1px solid var(--border); min-width: 0; }
-.advanced summary { min-height: 44px; padding: 11px 0; color: var(--text-secondary); font-size: .875rem; cursor: pointer; }
+.advanced summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 11px 0; color: var(--text-secondary); font-size: .875rem; cursor: pointer; list-style: none; }
+.advanced summary::-webkit-details-marker { display: none; }
+.advanced summary::after { content: ""; width: 8px; height: 8px; margin: 0 4px 4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); flex-shrink: 0; }
+.advanced[open] summary::after { transform: rotate(225deg); margin-block: 4px 0; }
 .advancedFields { display: grid; gap: 12px; padding-top: 4px; }
 .repeatToggle { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text-primary); font-size: .9rem; cursor: pointer; }
 .repeatToggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
 .repeatSelect { height: 44px; padding-block: 8px; }
 .formHelp { color: var(--text-muted); font-size: .8rem; line-height: 1.5; }
 .formError { padding: 12px; background: var(--danger-light); border-radius: 13px; color: var(--danger); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.feedback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin-bottom: 16px; background: var(--danger-light); border-radius: 13px; color: var(--danger); font-size: .875rem; line-height: 1.5; scroll-margin-block: 16px; }
+.feedback p { flex: 1 1 220px; overflow-wrap: anywhere; }
+.actionFields { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.actionFields button:disabled { opacity: .55; cursor: default; }
 .formField { display: grid; gap: 6px; min-width: 0; }
 .formLabel { color: var(--text-muted); font-size: .8rem; font-weight: 500; }
 .formInput, .inlineInput { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 13px; background: var(--field-bg); color: var(--text-primary); font-size: 16px; font-weight: 400; }
@@ -74,6 +81,9 @@
 .mobileReveal { display: inline; color: var(--primary-strong); font-size: .75rem; }
 .itemAmount, .metalsValue { color: var(--text-primary); font-size: 1rem; font-weight: 600; white-space: nowrap; }
 .groupCard, .metalsCard { padding: 16px; }
+.metalsCard { display: grid; gap: 12px; }
+.metalsCard .metalsHeader, .metalsCard .footerMeta { margin: 0; }
+.metalsHeading { display: grid; gap: 4px; min-width: 0; }
 .groupHeader, .metalsHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
 .groupTitle { font-size: 1rem; font-weight: 600; }
 .monthGroupHeader { margin-bottom: 0; }
@@ -83,6 +93,8 @@
 .monthGroupMeta { color: var(--text-muted); font-size: .8rem; }
 .monthGroupAmount { color: var(--text-primary); font-size: .95rem; font-weight: 600; white-space: nowrap; }
 .monthGroupChevron { display: inline-grid; place-items: center; width: 24px; height: 24px; color: var(--primary-strong); font-size: 1rem; }
+.monthGroupChevron svg { transform: rotate(90deg); }
+.monthGroupButton[aria-expanded="true"] .monthGroupChevron svg { transform: rotate(270deg); }
 .monthGroupRows { margin-top: 12px; gap: 0; }
 .footerMeta { margin-top: 12px; }
 .itemDetail { display: grid; grid-column: 1 / -1; gap: 8px; padding-top: 6px; color: var(--text-muted); font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
@@ -99,6 +111,12 @@
 @media (min-width: 760px) {
   .itemCard, .groupRow, .metalRow, .planRow { grid-template-columns: minmax(0, 1fr) auto auto; }
   .itemCard > .rowActions, .groupRow > .rowActions, .metalRow > .rowActions, .planRow > .rowActions { grid-column: auto; }
+}
+@media (max-width: 759px) {
+  .metalRow > .itemToggle { grid-row: 1 / span 2; }
+  .metalRow > .inlineInput, .metalRow > .itemMetaValue { grid-column: 2; grid-row: 1; justify-self: end; }
+  .metalRow > .inlineInput { max-width: 100px; }
+  .metalRow > .itemAmount { grid-column: 2; grid-row: 2; justify-self: end; }
 }
 
 .paymentDate {

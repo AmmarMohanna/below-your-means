@@ -2,8 +2,8 @@ import "./globals.css";
 import AppChrome from "@/components/AppChrome";
 
 export const metadata = {
-  title: "BelowYourMeans - Personal Expense Tracker",
-  description: "Track your expenses simply and easily",
+  title: { default: "BelowYourMeans", template: "%s | BelowYourMeans" },
+  description: "Track income, expenses, savings, and personal reminders.",
   manifest: "/manifest.json",
   icons: {
     icon: [

@@ -108,7 +108,7 @@ test('recording automatically processes into an editable modal without saving', 
   await expect(dialog.getByRole('button', { name: 'Expense', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByLabel('Amount in US dollars', { exact: true })).toHaveValue('45');
   await expect(dialog.getByLabel('Description', { exact: true })).toHaveValue('Supermarket');
-  await expect(dialog.getByLabel('Entry scope', { exact: true })).toHaveValue('personal');
+  await expect(dialog.getByRole('button', { name: 'Personal', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByLabel('Entry date', { exact: true })).toHaveValue(today);
   await page.screenshot({ path: testInfo.outputPath('voice-review.png'), fullPage: true });
   expect(state.transcriptions).toHaveLength(1);
@@ -124,7 +124,7 @@ test('all direct edits persist once with recomputed income category and refreshe
   await dialog.getByLabel('Description', { exact: true }).fill('edited consulting');
   await expect(dialog.getByLabel('Description', { exact: true })).toHaveValue('Edited consulting');
   await dialog.getByRole('button', { name: 'Income', exact: true }).click();
-  await dialog.getByLabel('Entry scope', { exact: true }).selectOption('business');
+  await dialog.getByRole('button', { name: 'Business', exact: true }).click();
   await dialog.getByLabel('Entry date', { exact: true }).fill(earlier);
   await page.screenshot({ path: testInfo.outputPath('voice-review-edited.png'), fullPage: true });
   expect(state.writes).toHaveLength(0);
@@ -140,10 +140,27 @@ test('all direct edits persist once with recomputed income category and refreshe
 test('changing scope recomputes business expense category', async ({ page }) => {
   const state = await setup(page);
   const dialog = await recordAndReview(page);
-  await dialog.getByLabel('Entry scope', { exact: true }).selectOption('business');
+  await dialog.getByRole('button', { name: 'Business', exact: true }).click();
   await confirm(dialog).click();
   await expect(dialog).not.toBeVisible();
   expect(state.writes[0]).toMatchObject({ type: 'expense', scope: 'business', category: 'Business' });
+});
+
+test('voice review inherits the expense group and saves the revised selection', async ({ page }) => {
+  const state = await setup(page);
+  await page.getByRole('button', { name: 'Charity', exact: true }).click();
+  const dialog = await recordAndReview(page);
+  await expect(dialog.getByRole('button', { name: 'Charity', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: 'Luxury', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Income', exact: true }).click();
+  await expect(dialog.getByRole('group', { name: 'Expense group', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Expense', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Luxury', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await confirm(dialog).click();
+  await expect(dialog).not.toBeVisible();
+  expect(state.writes).toHaveLength(1);
+  expect(state.writes[0]).toMatchObject({ type: 'expense', expense_group: 'luxury', scope: 'personal' });
+  await expect(page.getByRole('button', { name: 'Charity', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Enter in editable fields never confirms or submits the background manual form', async ({ page }) => {
@@ -164,9 +181,8 @@ test('cancel and Escape restore mic focus and preserve every manual field', asyn
   await page.getByLabel('Amount in US dollars', { exact: true }).fill('72.25');
   await page.getByLabel('Description', { exact: true }).fill('Keep manual draft');
   await page.getByRole('button', { name: 'Income', exact: true }).click();
-  await page.locator('#manual-entry-form details summary').click();
-  await page.getByLabel('Entry scope', { exact: true }).selectOption('business');
-  await page.getByLabel('Entry date', { exact: true }).fill(earlier);
+  await page.getByRole('button', { name: 'Business', exact: true }).click();
+  await page.getByLabel('Selected date', { exact: true }).fill(earlier);
   let dialog = await recordAndReview(page);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).not.toBeVisible();
@@ -177,8 +193,8 @@ test('cancel and Escape restore mic focus and preserve every manual field', asyn
   await expect(page.getByLabel('Amount in US dollars', { exact: true })).toHaveValue('72.25');
   await expect(page.getByLabel('Description', { exact: true })).toHaveValue('Keep manual draft');
   await expect(page.getByRole('button', { name: 'Income', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Entry scope', { exact: true })).toHaveValue('business');
-  await expect(page.getByLabel('Entry date', { exact: true })).toHaveValue(earlier);
+  await expect(page.getByRole('button', { name: 'Business', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Selected date', { exact: true })).toHaveValue(earlier);
   expect(state.writes).toHaveLength(0);
 });
 
@@ -271,6 +287,7 @@ test('transcript edits only replace corrected fields after explicit reinterpreta
   } });
   const dialog = await recordAndReview(page);
   await dialog.getByLabel('Amount in US dollars', { exact: true }).fill('99');
+  await dialog.getByRole('button', { name: 'Charity', exact: true }).click();
   await dialog.getByText('Transcript', { exact: true }).first().click();
   await dialog.getByLabel('Transcript', { exact: true }).fill('Paid 60 for updated transcript');
   await expect(dialog.getByLabel('Amount in US dollars', { exact: true })).toHaveValue('99');
@@ -280,6 +297,7 @@ test('transcript edits only replace corrected fields after explicit reinterpreta
   await expect(confirm(dialog)).toBeDisabled();
   release();
   await expect(dialog.getByLabel('Amount in US dollars', { exact: true })).toHaveValue('60');
+  await expect(dialog.getByRole('button', { name: 'Charity', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(state.writes).toHaveLength(0);
 });
 
@@ -294,6 +312,10 @@ test('phone viewport and short keyboard-height viewport keep modal reachable wit
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 664 });
     await expect(microphone).toBeInViewport({ ratio: 1 });
+    expect(await microphone.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })).toBe(true);
     const microphoneBox = await microphone.boundingBox();
     const addBox = await manualAdd.boundingBox();
     expect(microphoneBox.width).toBeGreaterThanOrEqual(44);
@@ -309,7 +331,7 @@ test('phone viewport and short keyboard-height viewport keep modal reachable wit
   await page.screenshot({ path: testInfo.outputPath('today-microphone.png'), fullPage: true });
   const dialog = await recordAndReview(page);
   expect(await dialog.evaluate((element) => element.open && element.matches(':modal'))).toBe(true);
-  expect((await dialog.getByLabel('Entry scope', { exact: true }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect((await dialog.getByRole('button', { name: 'Business', exact: true }).boundingBox()).height).toBeGreaterThanOrEqual(44);
   for (let index = 0; index < 15; index += 1) {
     await page.keyboard.press('Tab');
     expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
@@ -385,7 +407,7 @@ test('provider failure is visible and permits recording again without a transact
 test('authentication redirects to login when no session exists', async ({ page }) => {
   await page.goto('/dashboard');
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
 
@@ -404,7 +426,7 @@ test('confirmed entry refreshes the visible list and totals', async ({ page }) =
   await expect(dialog).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'Supermarket', exact: true })).toBeVisible();
   await expect(page.getByLabel('Daily totals')).toContainText('Paid $45.00');
-  await expect(page.getByText('Month out', { exact: true }).locator('..')).toContainText('$45');
+  await expect(page.getByText('Expenses', { exact: true }).locator('..')).toContainText('$45');
   expect(state.writes).toHaveLength(1);
 });
 
@@ -486,8 +508,7 @@ test('existing manual entry still saves its exact values and refreshes the list'
   await page.getByLabel('Description', { exact: true }).fill('manual consulting income');
   await expect(page.getByLabel('Description', { exact: true })).toHaveValue('Manual consulting income');
   await page.getByRole('button', { name: 'Income', exact: true }).click();
-  await page.locator('#manual-entry-form details summary').click();
-  await page.getByLabel('Entry scope', { exact: true }).selectOption('business');
+  await page.getByRole('button', { name: 'Business', exact: true }).click();
   await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Manual consulting income Business', exact: true })).toBeVisible();
   await expect(page.getByLabel('Daily totals')).toContainText('Received $300.50');

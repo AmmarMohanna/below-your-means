@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import BottomNav from "@/components/BottomNav";
@@ -33,6 +33,18 @@ export default function Lifestyle() {
   const [gymSessions, setGymSessions] = useState([]);
   const [reminders, setReminders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [pendingAction, setPendingAction] = useState(null);
+  const pendingActionRef = useRef(null);
+  const reminderTitleRef = useRef(null);
+  const reminderIntervalRef = useRef(null);
+  const reminderAddRef = useRef(null);
+  const sessionDateRef = useRef(null);
+  const sessionAddRef = useRef(null);
+  const returnFocusRef = useRef(null);
   const [showAddSession, setShowAddSession] = useState(false);
   const [showReminderForm, setShowReminderForm] = useState(false);
   const [editingReminderId, setEditingReminderId] = useState(null);
@@ -45,10 +57,13 @@ export default function Lifestyle() {
   const router = useRouter();
 
   const fetchData = useCallback(async () => {
+    setLoadError("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
     try {
       const [lifestyleRes, remindersRes] = await Promise.all([
-        fetch("/api/lifestyle"),
-        fetch("/api/reminders"),
+        fetch("/api/lifestyle", { signal: controller.signal }),
+        fetch("/api/reminders", { signal: controller.signal }),
       ]);
 
       if (!lifestyleRes.ok || !remindersRes.ok) {
@@ -68,9 +83,12 @@ export default function Lifestyle() {
       }
       setGymSessions(result.gymSessions || []);
       setReminders(remindersData || []);
+      setHasLoaded(true);
     } catch (error) {
       console.error("Error:", error);
+      setLoadError("Could not load Life. Please try again.");
     } finally {
+      clearTimeout(timeout);
       setLoading(false);
     }
   }, [router]);
@@ -79,32 +97,68 @@ export default function Lifestyle() {
     fetchData();
   }, [fetchData]);
 
-  const handlePrayerChange = async (prayer, delta) => {
-    setPrayers((prev) => ({
-      ...prev,
-      [prayer]: Math.max(0, prev[prayer] + delta),
-    }));
+  useEffect(() => {
+    if (!showReminderForm) return;
+    reminderTitleRef.current?.focus({ preventScroll: true });
+    reminderTitleRef.current?.scrollIntoView({ block: "nearest" });
+  }, [showReminderForm, editingReminderId]);
 
+  useEffect(() => {
+    if (!showAddSession) return;
+    sessionDateRef.current?.focus({ preventScroll: true });
+    sessionDateRef.current?.scrollIntoView({ block: "nearest" });
+  }, [showAddSession]);
+
+  useEffect(() => {
+    if (pendingAction || !returnFocusRef.current) return;
+    returnFocusRef.current.focus({ preventScroll: true });
+    returnFocusRef.current = null;
+  }, [pendingAction, showReminderForm, showAddSession]);
+
+  const runMutation = async (action, url, options, successMessage, onSuccess) => {
+    if (pendingActionRef.current) return;
+    pendingActionRef.current = action;
+    setPendingAction(action);
+    setActionError(null);
+    setNotice("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
     try {
-      const response = await fetch("/api/lifestyle", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "prayer", prayer, delta }),
-      });
-      if (!response.ok) {
-        fetchData();
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      if (response.status === 401) {
+        router.push("/login");
+        return;
       }
-    } catch (error) {
-      console.error("Error:", error);
-      fetchData();
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) throw new Error("Unconfirmed change");
+      onSuccess?.();
+      setNotice(successMessage);
+      await fetchData();
+    } catch {
+      setActionError({ scope: action.split(":")[0], message: "Could not confirm this change. Check the current values before trying again." });
+      await fetchData();
+    } finally {
+      clearTimeout(timeout);
+      pendingActionRef.current = null;
+      setPendingAction(null);
     }
   };
 
-  const handleAddSession = async () => {
-    if (!sessionForm.date) return;
+  const handlePrayerChange = async (prayer, delta) => {
+    await runMutation(`prayer:${prayer}`, "/api/lifestyle", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "prayer", prayer, delta }),
+      }, "Counter updated.");
+  };
 
-    try {
-      const response = await fetch("/api/lifestyle", {
+  const handleAddSession = async () => {
+    if (!sessionForm.date) {
+      setActionError({ scope: "gym", field: "date", message: "Choose a training date." });
+      sessionDateRef.current?.focus();
+      return;
+    }
+    await runMutation("gym:add", "/api/lifestyle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -112,20 +166,14 @@ export default function Lifestyle() {
           date: sessionForm.date,
           notes: sessionForm.notes,
         }),
-      });
-      if (response.ok) {
+      }, "Training day added.", () => {
         setSessionForm({ date: "", notes: "" });
-        setShowAddSession(false);
-        fetchData();
-      }
-    } catch (error) {
-      console.error("Error:", error);
-    }
+        closeSessionForm();
+      });
   };
 
   const handleQuickWorkout = async () => {
-    try {
-      const response = await fetch("/api/lifestyle", {
+    await runMutation("gym:today", "/api/lifestyle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -133,31 +181,18 @@ export default function Lifestyle() {
           date: getTodayBeirut(),
           notes: "",
         }),
-      });
-      if (response.ok) {
-        fetchData();
-      }
-    } catch (error) {
-      console.error("Error:", error);
-    }
+      }, "Training day added.");
   };
 
   const handleDeleteSession = async (id) => {
-    try {
-      const response = await fetch(`/api/lifestyle?type=gymSession&id=${id}`, {
+    await runMutation(`gym:delete:${id}`, `/api/lifestyle?type=gymSession&id=${id}`, {
         method: "DELETE",
-      });
-      if (response.ok) {
-        fetchData();
-      }
-    } catch (error) {
-      console.error("Error:", error);
-    }
+      }, "Training day deleted.");
   };
 
   const parseIntervalHours = () => {
-    const value = parseInt(reminderForm.intervalValue, 10);
-    if (!Number.isInteger(value) || value <= 0) return null;
+    const value = Number(reminderForm.intervalValue);
+    if (!Number.isSafeInteger(value) || value <= 0 || value > Number.MAX_SAFE_INTEGER / 24) return null;
     return reminderForm.intervalUnit === "days" ? value * 24 : value;
   };
 
@@ -165,44 +200,45 @@ export default function Lifestyle() {
     setReminderForm({ title: "", intervalValue: "1", intervalUnit: "days" });
     setEditingReminderId(null);
     setShowReminderForm(false);
+    setActionError(null);
+    returnFocusRef.current = reminderAddRef.current;
+  };
+
+  const closeSessionForm = () => {
+    setShowAddSession(false);
+    setActionError(null);
+    returnFocusRef.current = sessionAddRef.current;
   };
 
   const handleSaveReminder = async () => {
     const title = reminderForm.title.trim();
     const intervalHours = parseIntervalHours();
-    if (!title || !intervalHours) return;
-
-    try {
-      if (editingReminderId) {
-        const response = await fetch("/api/reminders", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+    if (!title || !intervalHours) {
+      setActionError({ scope: "reminder", field: !title ? "title" : "interval", message: !title ? "Enter a reminder title." : "Enter a whole number greater than zero." });
+      (!title ? reminderTitleRef : reminderIntervalRef).current?.focus();
+      return;
+    }
+    await runMutation("reminder:save", "/api/reminders", {
+      method: editingReminderId ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(editingReminderId ? {
             id: editingReminderId,
             action: "update",
             title,
             interval_hours: intervalHours,
             recalculate_from_now: true,
-          }),
-        });
-        if (!response.ok) throw new Error("Failed to update reminder");
-      } else {
-        const response = await fetch("/api/reminders", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title, interval_hours: intervalHours }),
-        });
-        if (!response.ok) throw new Error("Failed to create reminder");
-      }
-
-      resetReminderForm();
-      fetchData();
-    } catch (error) {
-      console.error("Reminder save error:", error);
-    }
+          } : { title, interval_hours: intervalHours }),
+    }, editingReminderId ? "Reminder updated." : "Reminder added.", resetReminderForm);
   };
 
   const startEditReminder = (reminder) => {
+    if (pendingActionRef.current) return;
+    setActionError(null);
+    if (showReminderForm && editingReminderId === reminder.id) {
+      reminderTitleRef.current?.focus({ preventScroll: true });
+      reminderTitleRef.current?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const useDays = reminder.interval_hours % 24 === 0;
     setEditingReminderId(reminder.id);
     setReminderForm({
@@ -214,28 +250,26 @@ export default function Lifestyle() {
   };
 
   const handleReminderAction = async (id, action) => {
-    try {
-      if (action === "delete") {
-        const response = await fetch(`/api/reminders?id=${id}`, { method: "DELETE" });
-        if (!response.ok) throw new Error("Failed to delete reminder");
-      } else {
-        const response = await fetch("/api/reminders", {
+    await runMutation(`reminder:${action}:${id}`, action === "delete" ? `/api/reminders?id=${id}` : "/api/reminders", action === "delete"
+      ? { method: "DELETE" }
+      : {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id, action }),
-        });
-        if (!response.ok) throw new Error("Failed to update reminder");
-      }
-      fetchData();
-    } catch (error) {
-      console.error("Reminder action error:", error);
-    }
+        }, action === "delete" ? "Reminder deleted." : "Reminder updated.");
   };
 
   const formatDate = (dateStr) => {
     if (!dateStr) return "";
     const date = new Date(`${dateStr}T12:00:00`);
-    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
+
+  const formatReminderInterval = (hours) => {
+    const usesDays = hours % 24 === 0;
+    const count = usesDays ? hours / 24 : hours;
+    const unit = usesDays ? "day" : "hour";
+    return `Every ${count} ${unit}${count === 1 ? "" : "s"}`;
   };
 
   const formatReminderTime = (reminder) => {
@@ -298,24 +332,39 @@ export default function Lifestyle() {
 
   if (loading) {
     return (
-      <div className={styles.loading}>
-        <div className={styles.spinner}></div>
+      <div className={styles.loading} role="status">
+        <span>Loading Life…</span>
       </div>
     );
   }
 
+  const loadErrorPanel = loadError && <div className={styles.errorPanel} role="alert">
+    <span>{loadError}</span>
+    <button type="button" className={styles.cancelBtn} disabled={Boolean(pendingAction)} onClick={() => { if (!hasLoaded) setLoading(true); fetchData(); }}>Retry</button>
+  </div>;
+
+  if (!hasLoaded) return <main className={styles.container}>
+    <AppHeader title="Life" />
+    {loadErrorPanel}
+    <BottomNav active="lifestyle" />
+  </main>;
+
   return (
-    <div className={styles.container}>
+    <main className={styles.container}>
       <AppHeader title="Life"><p className={styles.logo} lang="ar">أُلفة</p></AppHeader>
 
-      <div className={styles.tabs}>
+      {loadErrorPanel}
+      {(pendingAction || notice) && <p className={styles.notice} role="status">{pendingAction ? "Updating…" : notice}</p>}
+      <div className={styles.tabs} role="group" aria-label="Life area">
         <button
+          type="button" aria-pressed={activeTab === "prayers"} disabled={Boolean(pendingAction)}
           className={`${styles.tab} ${activeTab === "prayers" ? styles.activeTab : ""}`}
           onClick={() => setActiveTab("prayers")}
         >
           Prayers
         </button>
         <button
+          type="button" aria-pressed={activeTab === "gym"} disabled={Boolean(pendingAction)}
           className={`${styles.tab} ${activeTab === "gym" ? styles.activeTab : ""}`}
           onClick={() => setActiveTab("gym")}
         >
@@ -325,69 +374,14 @@ export default function Lifestyle() {
 
       {activeTab === "prayers" && (
         <section className={styles.prayerSection}>
-          <div className={styles.missedHeader}>
-            <span className={styles.missedLabel}>Missed Prayers</span>
-            <span className={styles.missedNote}>10 years +</span>
-          </div>
-
-          <div className={styles.prayerGrid}>
-            {PRAYERS.map((prayer) => (
-              <div key={prayer.id} className={styles.prayerCard}>
-                <div className={styles.prayerInfo}>
-                  <span lang="ar" dir="rtl" className={styles.prayerNameAr}>{prayer.name}</span>
-                  <span className={styles.prayerNameEn}>{prayer.nameEn}</span>
-                </div>
-                <div className={styles.prayerControls}>
-                  <button
-                    className={styles.prayerBtn}
-                    aria-label={`Decrease ${prayer.nameEn}`}
-                    onClick={() => handlePrayerChange(prayer.id, -1)}
-                    disabled={prayers[prayer.id] === 0}
-                  >
-                    −
-                  </button>
-                  <span className={styles.prayerCount}>{prayers[prayer.id]}</span>
-                  <button aria-label={`Increase ${prayer.nameEn}`} className={styles.prayerBtn} onClick={() => handlePrayerChange(prayer.id, 1)}>
-                    +
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className={styles.fastingSection}>
-            <div className={styles.fastingHeader}>
-              <span className={styles.fastingLabel}>Missed Fasting</span>
-              <span className={styles.fastingNote}>60 days +</span>
-            </div>
-            <div className={styles.fastingCard}>
-              <div className={styles.fastingInfo}>
-                <AppIcon name="life" />
-                <span className={styles.fastingName}>صيام</span>
-              </div>
-              <div className={styles.prayerControls}>
-                <button
-                  className={styles.prayerBtn}
-                  aria-label="Decrease fasting"
-                  onClick={() => handlePrayerChange("fasting", -1)}
-                  disabled={prayers.fasting === 0}
-                >
-                  −
-                </button>
-                <span className={styles.prayerCount}>{prayers.fasting}</span>
-                <button aria-label="Increase fasting" className={styles.prayerBtn} onClick={() => handlePrayerChange("fasting", 1)}>
-                  +
-                </button>
-              </div>
-            </div>
-          </div>
-
           <div className={styles.remindersSection}>
             <div className={styles.remindersHeader}>
-              <h3 className={styles.remindersTitle}>Important Reminders</h3>
+              <h3 className={styles.remindersTitle}>Reminders</h3>
               <button
+                type="button" ref={reminderAddRef} disabled={Boolean(pendingAction)}
                 className={styles.addBtn}
                 onClick={() => {
+                  setActionError(null);
                   if (showReminderForm && !editingReminderId) {
                     resetReminderForm();
                   } else {
@@ -401,26 +395,41 @@ export default function Lifestyle() {
               </button>
             </div>
 
+            {actionError?.scope === "reminder" && <p id="reminder-form-error" className={styles.formError} role="alert">{actionError.message}</p>}
             {showReminderForm && (
-              <div className={styles.reminderForm}>
+              <form className={styles.reminderForm} noValidate aria-label={editingReminderId ? "Edit reminder" : "Add reminder"} aria-busy={pendingAction === "reminder:save"} onSubmit={(event) => { event.preventDefault(); handleSaveReminder(); }}>
+                <fieldset className={styles.formFields} disabled={Boolean(pendingAction)}>
+                <label className={styles.formField}>
+                  <span>Reminder title</span>
                 <input
                   type="text"
+                  ref={reminderTitleRef} required
+                  aria-invalid={actionError?.field === "title"} aria-describedby={actionError?.scope === "reminder" ? "reminder-form-error" : undefined}
                   value={reminderForm.title}
                   onChange={(e) => setReminderForm({ ...reminderForm, title: e.target.value })}
                   placeholder="Reminder title"
                   className={styles.formInput}
                 />
+                </label>
                 <div className={styles.intervalRow}>
+                  <label className={styles.formField}>
+                    <span>Repeat every</span>
                   <input
                     type="number"
                     min="1"
+                    ref={reminderIntervalRef} step="1" required aria-label="Reminder interval"
+                    aria-invalid={actionError?.field === "interval"} aria-describedby={actionError?.scope === "reminder" ? "reminder-form-error" : undefined}
                     value={reminderForm.intervalValue}
                     onChange={(e) =>
                       setReminderForm({ ...reminderForm, intervalValue: e.target.value })
                     }
                     className={styles.formInput}
                   />
+                  </label>
+                  <label className={styles.formField}>
+                    <span>Unit</span>
                   <select
+                    aria-label="Reminder interval unit"
                     value={reminderForm.intervalUnit}
                     onChange={(e) => setReminderForm({ ...reminderForm, intervalUnit: e.target.value })}
                     className={styles.formInput}
@@ -428,16 +437,18 @@ export default function Lifestyle() {
                     <option value="hours">Hours</option>
                     <option value="days">Days</option>
                   </select>
+                  </label>
                 </div>
                 <div className={styles.formActions}>
-                  <button aria-label="Save reminder" onClick={handleSaveReminder} className={styles.saveBtn}>
-                    ✓
+                  <button type="submit" aria-label="Save reminder" className={styles.saveBtn}>
+                    {pendingAction === "reminder:save" ? "Saving…" : "Save"}
                   </button>
-                  <button aria-label="Cancel reminder" onClick={resetReminderForm} className={styles.cancelBtn}>
-                    ×
+                  <button type="button" aria-label="Cancel reminder" onClick={resetReminderForm} className={styles.cancelBtn}>
+                    Cancel
                   </button>
                 </div>
-              </div>
+                </fieldset>
+              </form>
             )}
 
             <div className={styles.remindersList}>
@@ -454,24 +465,23 @@ export default function Lifestyle() {
                       <span className={styles.reminderSubText}>{formatReminderTime(reminder)}</span>
                     </div>
                     <span className={styles.reminderIntervalLabel}>
-                      Every{" "}
-                      {reminder.interval_hours % 24 === 0
-                        ? `${reminder.interval_hours / 24} day(s)`
-                        : `${reminder.interval_hours} hour(s)`}
+                      {formatReminderInterval(reminder.interval_hours)}
                     </span>
                   </div>
 
                   <div className={styles.reminderActionRow}>
                     <button
+                      type="button" disabled={Boolean(pendingAction)}
                       className={styles.reminderActionBtn}
                       onClick={() => handleReminderAction(reminder.id, "done")}
                     >
                       Done
                     </button>
-                    <button className={styles.reminderActionBtn} onClick={() => startEditReminder(reminder)}>
+                    <button type="button" disabled={Boolean(pendingAction)} className={styles.reminderActionBtn} onClick={() => startEditReminder(reminder)}>
                       Edit
                     </button>
                     <button
+                      type="button" disabled={Boolean(pendingAction)}
                       className={styles.reminderActionBtn}
                       onClick={() =>
                         handleReminderAction(reminder.id, reminder.is_active ? "pause" : "resume")
@@ -480,6 +490,7 @@ export default function Lifestyle() {
                       {reminder.is_active ? "Pause" : "Resume"}
                     </button>
                     <button
+                      type="button" disabled={Boolean(pendingAction)}
                       className={`${styles.reminderActionBtn} ${styles.reminderDeleteBtn}`}
                       onClick={() => handleReminderAction(reminder.id, "delete")}
                     >
@@ -494,6 +505,67 @@ export default function Lifestyle() {
               )}
             </div>
           </div>
+          <details className={styles.countersSection}>
+            <summary className={styles.countersSummary}>Prayer and fasting counters</summary>
+          {actionError?.scope === "prayer" && <p className={styles.formError} role="alert">{actionError.message}</p>}
+          <div className={styles.missedHeader}>
+            <span className={styles.missedLabel}>Missed prayers</span>
+            <span className={styles.missedNote}>10 years +</span>
+          </div>
+
+          <div className={styles.prayerGrid}>
+            {PRAYERS.map((prayer) => (
+              <div key={prayer.id} className={styles.prayerCard}>
+                <div className={styles.prayerInfo}>
+                  <span lang="ar" dir="rtl" className={styles.prayerNameAr}>{prayer.name}</span>
+                  <span className={styles.prayerNameEn}>{prayer.nameEn}</span>
+                </div>
+                <div className={styles.prayerControls}>
+                  <button
+                    className={styles.prayerBtn}
+                    aria-label={`Decrease ${prayer.nameEn}`}
+                    onClick={() => handlePrayerChange(prayer.id, -1)}
+                    disabled={prayers[prayer.id] === 0 || Boolean(pendingAction)}
+                  >
+                    −
+                  </button>
+                  <span className={styles.prayerCount}>{prayers[prayer.id]}</span>
+                  <button aria-label={`Increase ${prayer.nameEn}`} disabled={Boolean(pendingAction)} className={styles.prayerBtn} onClick={() => handlePrayerChange(prayer.id, 1)}>
+                    +
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className={styles.fastingSection}>
+            <div className={styles.fastingHeader}>
+              <span className={styles.fastingLabel}>Missed fasting</span>
+              <span className={styles.fastingNote}>60 days +</span>
+            </div>
+            <div className={styles.fastingCard}>
+              <div className={styles.fastingInfo}>
+                <AppIcon name="life" />
+                <span className={styles.fastingName}>صيام</span>
+              </div>
+              <div className={styles.prayerControls}>
+                <button
+                  className={styles.prayerBtn}
+                  aria-label="Decrease fasting"
+                  onClick={() => handlePrayerChange("fasting", -1)}
+                  disabled={prayers.fasting === 0 || Boolean(pendingAction)}
+                >
+                  −
+                </button>
+                <span className={styles.prayerCount}>{prayers.fasting}</span>
+                <button aria-label="Increase fasting" disabled={Boolean(pendingAction)} className={styles.prayerBtn} onClick={() => handlePrayerChange("fasting", 1)}>
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+
+          </details>
         </section>
       )}
 
@@ -503,7 +575,7 @@ export default function Lifestyle() {
             <div className={styles.trainingOverview}>
               <div className={styles.trainingStat}>
                 <span className={styles.sessionsNumber}>{formatWeeklyAverage(lastFourWeeksWeeklyAverage)}</span>
-                <span className={styles.sessionsLabel}>Days/week — last 4 weeks</span>
+                <span className={styles.sessionsLabel}>Days/week · last 4 weeks</span>
               </div>
               <div className={styles.trainingDivider} />
               <div className={styles.trainingStat}>
@@ -516,7 +588,7 @@ export default function Lifestyle() {
                 <div
                   key={day.date}
                   className={`${styles.weekDay} ${day.trained ? styles.trainedDay : ""} ${day.isToday ? styles.today : ""}`}
-                  title={`${day.date}${day.trained ? " — trained" : ""}`}
+                  title={`${day.date}${day.trained ? " · trained" : ""}`}
                 >
                   <span>{day.label}</span>
                   <strong>{day.day}</strong>
@@ -527,18 +599,25 @@ export default function Lifestyle() {
             <button
               className={styles.quickWorkoutBtn}
               onClick={handleQuickWorkout}
-              disabled={trainedToday}
+              disabled={trainedToday || Boolean(pendingAction)}
             >
-              {trainedToday ? "✓ Training logged today" : "+ Log today’s training"}
+              {pendingAction === "gym:today" ? "Saving…" : trainedToday ? "✓ Training logged today" : "+ Log today’s training"}
             </button>
+            {actionError?.scope === "gym" && !showAddSession && <p className={styles.formError} role="alert">{actionError.message}</p>}
           </div>
 
           <div className={styles.gymCard}>
             <div className={styles.gymCardHeader}>
               <h3>Training days</h3>
               <button
+                type="button" ref={sessionAddRef} disabled={Boolean(pendingAction)}
                 className={styles.addBtn}
                 onClick={() => {
+                  setActionError(null);
+                  if (showAddSession) {
+                    closeSessionForm();
+                    return;
+                  }
                   setShowAddSession(true);
                   setSessionForm({
                     date: getTodayBeirut(),
@@ -546,18 +625,27 @@ export default function Lifestyle() {
                   });
                 }}
               >
-                + Add day
+                {showAddSession ? "Cancel" : "+ Add day"}
               </button>
             </div>
 
             {showAddSession && (
-              <div className={styles.addForm}>
+              <form className={styles.addForm} noValidate aria-label="Add training day" aria-busy={pendingAction === "gym:add"} onSubmit={(event) => { event.preventDefault(); handleAddSession(); }}>
+                <fieldset className={styles.formFields} disabled={Boolean(pendingAction)}>
+                {actionError?.scope === "gym" && <p id="training-form-error" className={styles.formError} role="alert">{actionError.message}</p>}
+                <label className={styles.formField}>
+                  <span>Training date</span>
                 <input
                   type="date"
+                  ref={sessionDateRef} required
+                  aria-invalid={actionError?.field === "date"} aria-describedby={actionError?.scope === "gym" ? "training-form-error" : undefined}
                   value={sessionForm.date}
                   onChange={(e) => setSessionForm({ ...sessionForm, date: e.target.value })}
                   className={styles.formInput}
                 />
+                </label>
+                <label className={styles.formField}>
+                  <span>Notes (optional)</span>
                 <input
                   type="text"
                   value={sessionForm.notes}
@@ -565,15 +653,17 @@ export default function Lifestyle() {
                   placeholder="Notes (optional)"
                   className={styles.formInput}
                 />
+                </label>
                 <div className={styles.formActions}>
-                  <button aria-label="Save training day" onClick={handleAddSession} className={styles.saveBtn}>
-                    ✓
+                  <button type="submit" aria-label="Save training day" className={styles.saveBtn}>
+                    {pendingAction === "gym:add" ? "Saving…" : "Save"}
                   </button>
-                  <button aria-label="Cancel training day" onClick={() => setShowAddSession(false)} className={styles.cancelBtn}>
-                    ×
+                  <button type="button" aria-label="Cancel training day" onClick={closeSessionForm} className={styles.cancelBtn}>
+                    Cancel
                   </button>
                 </div>
-              </div>
+                </fieldset>
+              </form>
             )}
 
             <div className={styles.sessionsList}>
@@ -581,7 +671,7 @@ export default function Lifestyle() {
                 <div key={session.id} className={styles.sessionItem}>
                   <span className={styles.sessionDate}>{formatDate(session.date)}</span>
                   {session.notes && <span className={styles.sessionNotes}>{session.notes}</span>}
-                  <button aria-label={`Delete training on ${session.date}`} className={styles.deleteBtn} onClick={() => handleDeleteSession(session.id)}>
+                  <button aria-label={`Delete training on ${session.date}`} disabled={Boolean(pendingAction)} className={styles.deleteBtn} onClick={() => handleDeleteSession(session.id)}>
                     <AppIcon name="trash" size={18} />
                   </button>
                 </div>
@@ -595,6 +685,6 @@ export default function Lifestyle() {
       )}
 
       <BottomNav active="lifestyle" />
-    </div>
+    </main>
   );
 }

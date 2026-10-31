@@ -27,6 +27,7 @@ db.exec(`
     category TEXT NOT NULL,
     type TEXT NOT NULL CHECK(type IN ('income', 'expense')),
     scope TEXT NOT NULL DEFAULT 'personal' CHECK(scope IN ('personal', 'business')),
+    expense_group TEXT DEFAULT NULL CHECK(expense_group IS NULL OR expense_group IN ('usual', 'luxury', 'charity')),
     notes TEXT,
     date TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP

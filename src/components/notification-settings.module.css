@@ -1,0 +1,15 @@
+.card { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--card-bg); min-width: 0; scroll-margin-top: 20px; }
+.header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.header h2 { color: var(--text-primary); font-size: 1rem; font-weight: 600; }
+.status { color: var(--text-muted); font-size: .8rem; }
+.enabled { color: var(--primary-strong); }
+.card p, .instructions { color: var(--text-secondary); font-size: .875rem; line-height: 1.6; }
+.instructions { padding-left: 20px; display: grid; gap: 6px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.actions:empty { display: none; }
+.primaryButton, .secondaryButton { min-height: 44px; padding: 10px 14px; border-radius: 13px; font-size: .875rem; font-weight: 500; }
+.primaryButton { border: 1px solid transparent; background: var(--primary); color: var(--on-primary); }
+.secondaryButton { border: 1px solid var(--border); background: var(--card-solid); color: var(--text-secondary); }
+.primaryButton:disabled, .secondaryButton:disabled { opacity: .5; }
+.card .error { color: var(--danger); }
+.loginLink { color: var(--primary-strong); text-decoration: underline; min-height: 44px; display: flex; align-items: center; width: fit-content; }

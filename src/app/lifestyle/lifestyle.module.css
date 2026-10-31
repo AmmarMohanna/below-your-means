@@ -1,4 +1,4 @@
-.container { min-height: 100vh; max-width: var(--app-max-width); margin: 0 auto; padding: 24px var(--page-gutter) var(--page-bottom-space); }
+.container { min-height: 100vh; max-width: var(--app-max-width); margin: 0 auto; padding: var(--page-top-space) var(--page-gutter) var(--page-bottom-space); }
 .loading { display: grid; place-items: center; min-height: 100vh; }
 .spinner { width: 32px; height: 32px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -25,11 +25,11 @@
 .fastingInfo { display: flex; align-items: center; gap: 8px; }
 .fastingIcon { font-size: 1.3rem; }
 .fastingName { color: var(--text-primary); font-size: 1.2rem; font-family: Georgia, serif; }
-.remindersSection { margin-top: 22px; padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--card-bg); }
+.remindersSection { padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--card-bg); }
 .remindersHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 .remindersTitle { font-size: 1rem; font-weight: 600; }
 .reminderForm { padding: 12px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--primary-light); }
-.intervalRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.intervalRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(104px, 1fr); gap: 8px; }
 .remindersList { display: flex; flex-direction: column; gap: 12px; }
 .reminderItem { padding-top: 14px; border-top: 1px solid var(--border); }
 .reminderItemDue { padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--warning-light); }
@@ -38,8 +38,8 @@
 .reminderTitleText { color: var(--text-primary); font-size: .95rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
 .reminderSubText { color: var(--text-muted); font-size: .8rem; margin-top: 4px; }
 .reminderIntervalLabel { color: var(--text-muted); font-size: .75rem; white-space: nowrap; }
-.reminderActionRow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.reminderActionBtn { min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-solid); color: var(--text-secondary); font-size: .8rem; font-weight: 500; }
+.reminderActionRow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.reminderActionBtn { min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 13px; background: var(--card-solid); color: var(--text-secondary); font-size: .8rem; font-weight: 500; }
 .reminderActionBtn:hover { color: var(--primary-strong); background: var(--primary-light); }
 .reminderDeleteBtn, .reminderDeleteBtn:hover { color: var(--danger); }
 .sessionsSummary { padding: 20px 16px; margin-bottom: 20px; border: 1px solid var(--border); border-radius: 18px; background: var(--card-bg); text-align: center; }
@@ -67,12 +67,12 @@
 .addBtn:hover { background: var(--primary-dark); }
 .addForm { display: flex; flex-wrap: wrap; gap: 10px; padding: 16px; background: var(--primary-light); border-bottom: 1px solid var(--border); }
 .formInput { width: 100%; flex: 1 1 120px; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 13px; color: var(--text-primary); background: var(--field-bg); font-size: 16px; }
-.formActions { display: flex; flex-wrap: wrap; gap: 6px; }
-.saveBtn, .cancelBtn { min-width: 44px; width: 44px; height: 44px; border: 0; border-radius: 13px; font-size: 1.1rem; }
+.formActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.saveBtn, .cancelBtn { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 13px; font-size: .875rem; font-weight: 500; }
 .saveBtn { background: var(--primary); color: var(--on-primary); }
 .saveBtn:hover { background: var(--primary-dark); }
 .cancelBtn { border: 1px solid var(--border); background: var(--card-solid); color: var(--text-secondary); }
-.cancelBtn:hover { background: var(--danger-light); color: var(--danger); }
+.cancelBtn:hover { background: var(--primary-light); color: var(--primary-strong); }
 .sessionsList { padding: 0 16px; }
 .sessionItem { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .sessionItem:last-child { border-bottom: 0; }
@@ -87,7 +87,7 @@
 .tabs{padding:4px;border-radius:15px;background:var(--card-solid);gap:4px}
 .tab{border:0;background:transparent}
 .prayerGrid{grid-template-columns:1fr;gap:0;background:var(--card-solid);padding:0 16px;border-radius:18px}
-.prayerCard{flex-direction:row;justify-content:space-between;padding:16px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;gap:12px}
+.prayerCard{flex-direction:row;flex-wrap:wrap;justify-content:space-between;padding:16px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;gap:12px}
 .prayerCard:last-child{border:0}
 .prayerInfo{align-items:flex-start;gap:3px}
 .prayerControls{gap:8px}
@@ -100,3 +100,25 @@
 @media(max-width:359px){.prayerCard{padding-inline:0}.prayerControls{gap:4px}}
 
 .tab.activeTab{background:var(--primary-light);color:var(--primary-strong)}
+
+.countersSection { margin-top: 16px; padding: 0 16px; border-radius: 18px; background: var(--card-bg); }
+.countersSummary { min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-primary); font-size: 1rem; font-weight: 600; cursor: pointer; list-style: none; }
+.countersSummary::-webkit-details-marker { display: none; }
+.countersSummary::after { content: ""; flex-shrink: 0; width: 8px; height: 8px; margin-right: 4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); color: var(--text-muted); }
+.countersSection[open] .countersSummary::after { transform: rotate(225deg); }
+.countersSection[open] { padding-bottom: 16px; }
+.countersSection .prayerGrid { padding-inline: 0; }
+.countersSection .prayerCard { padding-block: 8px; }
+.countersSection .fastingCard { padding-inline: 0; flex-wrap: wrap; }
+.countersSection .prayerControls { margin-left: auto; }
+.formFields { display: grid; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.formField { display: grid; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: .8rem; }
+.formField .formInput { flex: none; }
+.formError { margin: 12px 0; padding: 12px; border-radius: 13px; background: var(--danger-light); color: var(--danger); font-size: .875rem; line-height: 1.5; }
+.errorPanel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin-bottom: 16px; border-radius: 13px; background: var(--danger-light); color: var(--danger); font-size: .875rem; }
+.notice { margin-bottom: 14px; color: var(--primary-strong); font-size: .875rem; }
+.formFields:disabled .formInput, .saveBtn:disabled, .cancelBtn:disabled, .addBtn:disabled, .reminderActionBtn:disabled, .deleteBtn:disabled, .tab:disabled { opacity: .6; }
+@media (max-width: 359px) {
+  .intervalRow { grid-template-columns: minmax(0, 1fr); }
+  .reminderActionRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import BottomNav from "@/components/BottomNav";
 import AppHeader from "@/components/AppHeader";
+import { HIDDEN_AMOUNT, MoneyInput, useMoneyVisibility } from "@/components/MoneyVisibility";
 import AppIcon from "@/components/AppIcon";
 import { getTodayBeirut, getNextMonthlyPaymentDate, isValidDateOnly } from "@/lib/date";
 import { buildMonthlyDates, isValidCalendarDate, MAX_MONTHLY_ENTRIES } from "@/lib/monthly-series";
@@ -22,7 +23,7 @@ const tabs = [
 const recurringTypes = ["Family", "Home", "Personal", "Subscription", "Donations"];
 const troyOuncesPerKg = 32.1507465686;
 
-function formatMoney(value) {
+function displayMoney(value) {
   return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: value >= 1000 ? 0 : 2,
   }).format(value || 0);
@@ -123,6 +124,8 @@ function getInitialMonthlyRepeat() {
 }
 
 export default function Accounts() {
+  const { amountsHidden } = useMoneyVisibility();
+  const formatMoney = (...args) => amountsHidden ? HIDDEN_AMOUNT : displayMoney(...args);
   const router = useRouter();
   const [activeTab, setActiveTab] = useState(null);
   const [expandedMetaIds, setExpandedMetaIds] = useState([]);
@@ -152,6 +155,14 @@ export default function Accounts() {
   const [savingsPlanExpanded, setSavingsPlanExpanded] = useState(false);
   const [pricesForm, setPricesForm] = useState({ gold_per_oz: 2650, silver_per_kg: 950 });
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState({});
+  const [loadedData, setLoadedData] = useState({ accounts: false, metals: false, savings: false });
+  const [retrying, setRetrying] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [pendingAction, setPendingAction] = useState("");
+  const pendingActionRef = useRef("");
+  const actionErrorRef = useRef(null);
+  const [savingsPlanUncertain, setSavingsPlanUncertain] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [formData, setFormData] = useState(getInitialForm("current"));
@@ -160,6 +171,8 @@ export default function Accounts() {
   const [formError, setFormError] = useState("");
   const [formUncertain, setFormUncertain] = useState(false);
   const formSubmittingRef = useRef(false);
+  const accountFormRef = useRef(null);
+  const sourceInputRef = useRef(null);
   const [metalsEditing, setMetalsEditing] = useState(false);
   const [pensionEditing, setPensionEditing] = useState(false);
   const [cashSavingsEditing, setCashSavingsEditing] = useState(false);
@@ -176,11 +189,36 @@ export default function Accounts() {
   const lastAreaRef = useRef("current");
 
   useEffect(() => {
+    if (!actionError) return;
+    actionErrorRef.current?.scrollIntoView({ block: "nearest" });
+    actionErrorRef.current?.focus({ preventScroll: true });
+  }, [actionError]);
+
+  const beginAction = (key) => {
+    if (pendingActionRef.current || formSubmittingRef.current) return false;
+    pendingActionRef.current = key;
+    setPendingAction(key);
+    setActionError("");
+    return true;
+  };
+
+  const endAction = () => {
+    pendingActionRef.current = "";
+    setPendingAction("");
+  };
+
+  useEffect(() => {
     if (!navigationPendingRef.current) return;
     navigationPendingRef.current = false;
     if (activeTab) detailHeadingRef.current?.focus();
     else overviewRef.current?.querySelector(`[data-area="${lastAreaRef.current}"]`)?.focus();
   }, [activeTab]);
+
+  useEffect(() => {
+    if (editingId === null && !showAddForm) return;
+    accountFormRef.current?.querySelector("input:not(:disabled)")?.focus({ preventScroll: true });
+    accountFormRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
+  }, [activeTab, editingId, showAddForm]);
 
   useEffect(() => {
     const refreshToday = () => setToday(getTodayBeirut());
@@ -227,8 +265,11 @@ export default function Accounts() {
       }
 
       setData(await response.json());
+      setLoadedData((previous) => ({ ...previous, accounts: true }));
+      setLoadErrors((previous) => ({ ...previous, accounts: "" }));
     } catch (error) {
       console.error("Error fetching accounts:", error);
+      setLoadErrors((previous) => ({ ...previous, accounts: "Could not load your accounts." }));
     } finally {
       setLoading(false);
     }
@@ -252,8 +293,11 @@ export default function Accounts() {
         gold_per_oz: Math.round((result.prices.gold_24k_per_gram || 85) * 31.1035),
         silver_per_kg: result.prices.silver_per_kg || 950,
       });
+      setLoadErrors((previous) => ({ ...previous, metals: "" }));
+      setLoadedData((previous) => ({ ...previous, metals: true }));
     } catch (error) {
       console.error("Error fetching metals:", error);
+      setLoadErrors((previous) => ({ ...previous, metals: "Could not load savings balances or metal prices." }));
     }
   }, []);
 
@@ -270,8 +314,11 @@ export default function Accounts() {
 
       const result = await response.json();
       setSavingsPlan(result);
+      setLoadedData((previous) => ({ ...previous, savings: true }));
+      setLoadErrors((previous) => ({ ...previous, savings: "" }));
     } catch (error) {
       console.error("Error fetching savings plan:", error);
+      setLoadErrors((previous) => ({ ...previous, savings: "Could not load your savings plan." }));
     }
   }, [router]);
 
@@ -280,6 +327,17 @@ export default function Accounts() {
     fetchMetals();
     fetchSavingsPlan();
   }, [fetchData, fetchMetals, fetchSavingsPlan]);
+
+  const retryLoads = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    await Promise.all([
+      loadErrors.accounts ? fetchData() : null,
+      loadErrors.metals ? fetchMetals() : null,
+      loadErrors.savings ? fetchSavingsPlan() : null,
+    ]);
+    setRetrying(false);
+  };
 
   const summary = useMemo(
     () => ({
@@ -317,7 +375,7 @@ export default function Accounts() {
   };
 
   const selectTab = (tab) => {
-    if (formSubmittingRef.current) return;
+    if (formSubmittingRef.current || pendingActionRef.current) return;
     if (formUncertain) { fetchData(); if (activeTab === "expected") fetchSavingsPlan(); }
     navigationPendingRef.current = true;
     if (tab) lastAreaRef.current = tab;
@@ -375,7 +433,7 @@ export default function Accounts() {
   };
 
   const submitAccountForm = async (id = null) => {
-    if (formSubmittingRef.current || formUncertain) return;
+    if (formSubmittingRef.current || pendingActionRef.current || formUncertain) return;
     const validationError = getFormValidationError();
     if (validationError) { setFormError(validationError); return; }
     const table = getTableName(activeTab);
@@ -423,6 +481,7 @@ export default function Accounts() {
 
   const handleDelete = async (id) => {
     const table = getTableName(activeTab);
+    if (!beginAction(`delete:${table}:${id}`)) return;
 
     try {
       const response = await fetch(`/api/accounts?table=${table}&id=${id}`, {
@@ -436,11 +495,15 @@ export default function Accounts() {
       await Promise.all([fetchData(), activeTab === "expected" ? fetchSavingsPlan() : null]);
     } catch (error) {
       console.error("Error deleting account item:", error);
+      setActionError("Could not confirm the deletion. Check your items before trying again.");
+    } finally {
+      endAction();
     }
   };
 
   const handleShift = async (direction, id) => {
     const table = getTableName(activeTab);
+    if (!beginAction(`shift:${table}:${id}`)) return;
 
     try {
       const response = await fetch("/api/accounts", {
@@ -456,11 +519,15 @@ export default function Accounts() {
       await Promise.all([fetchData(), activeTab === "expected" ? fetchSavingsPlan() : null]);
     } catch (error) {
       console.error("Error shifting dated item:", error);
+      setActionError("Could not confirm the move. Check the item date before trying again.");
+    } finally {
+      endAction();
     }
   };
 
   const handleComplete = async (table, id) => {
     const completionKey = `${table}:${id}`;
+    if (!beginAction(`complete:${completionKey}`)) return;
     setCompletingId(completionKey);
 
     try {
@@ -487,8 +554,10 @@ export default function Accounts() {
       await Promise.all([fetchData(), fetchSavingsPlan()]);
     } catch (error) {
       console.error("Error completing scheduled item:", error);
+      setActionError("Could not confirm completion. Check your items and entries before trying again.");
     } finally {
       setCompletingId(null);
+      endAction();
     }
   };
 
@@ -496,9 +565,11 @@ export default function Accounts() {
     setSavingsPlanForm(getInitialSavingsPlanForm());
     setSavingsPlanEditingId(null);
     setShowSavingsPlanForm(false);
+    setSavingsPlanUncertain(false);
   };
 
   const handleSavingsPlanSubmit = async () => {
+    if (savingsPlanUncertain || !beginAction("savings-plan")) return;
     const method = savingsPlanEditingId ? "PATCH" : "POST";
     const payload = savingsPlanEditingId
       ? { id: savingsPlanEditingId, ...savingsPlanForm }
@@ -510,16 +581,33 @@ export default function Accounts() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!response.ok) throw new Error("Failed to save savings plan item");
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const failure = new Error("Could not save this amount. Check the fields and try again.");
+        failure.uncertain = response.status >= 500 || response.status === 408;
+        throw failure;
+      }
+      if (result?.success !== true) throw new Error("Unconfirmed save");
 
       resetSavingsPlanForm();
       await Promise.all([fetchSavingsPlan(), fetchData()]);
     } catch (error) {
       console.error("Error saving savings plan item:", error);
+      if (error.uncertain !== false) {
+        setSavingsPlanUncertain(true);
+        setActionError("The save could not be confirmed. Close this form and check your savings plan before adding the amount again.");
+        await fetchSavingsPlan();
+      } else {
+        setActionError(error.message);
+      }
+    } finally {
+      endAction();
     }
   };
 
   const startSavingsPlanEdit = (item) => {
+    if (pendingActionRef.current) return;
+    setSavingsPlanUncertain(false);
     setSavingsPlanEditingId(item.id);
     setShowSavingsPlanForm(true);
     setSavingsPlanForm({
@@ -531,6 +619,7 @@ export default function Accounts() {
   };
 
   const handleSavingsPlanDelete = async (id) => {
+    if (!beginAction(`delete:savings:${id}`)) return;
     try {
       const response = await fetch(`/api/savings-plan?id=${id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("Failed to delete savings plan item");
@@ -539,12 +628,15 @@ export default function Accounts() {
       await Promise.all([fetchSavingsPlan(), fetchData()]);
     } catch (error) {
       console.error("Error deleting savings plan item:", error);
+      setActionError("Could not confirm the deletion. Check your savings plan before trying again.");
+    } finally {
+      endAction();
     }
   };
 
 
   const startEdit = (item) => {
-    if (formSubmittingRef.current) return;
+    if (formSubmittingRef.current || pendingActionRef.current) return;
     if (formUncertain) { fetchData(); if (activeTab === "expected") fetchSavingsPlan(); }
     resetForm();
     setEditingId(item.id);
@@ -553,6 +645,7 @@ export default function Accounts() {
   };
 
   const handleMetalsUpdate = async () => {
+    if (!beginAction("metals")) return;
     try {
       const response = await fetch("/api/metals", {
         method: "PUT",
@@ -568,10 +661,14 @@ export default function Accounts() {
       await fetchMetals();
     } catch (error) {
       console.error("Error updating metals:", error);
+      setActionError("Could not save holdings. Your values are still here.");
+    } finally {
+      endAction();
     }
   };
 
   const handlePensionUpdate = async () => {
+    if (!beginAction("pension")) return;
     try {
       const response = await fetch("/api/long-term-savings", {
         method: "PUT",
@@ -587,10 +684,14 @@ export default function Accounts() {
       await fetchMetals();
     } catch (error) {
       console.error("Error updating AUB pension:", error);
+      setActionError("Could not save the pension balance. Your value is still here.");
+    } finally {
+      endAction();
     }
   };
 
   const handleCashSavingsUpdate = async () => {
+    if (!beginAction("cash-savings")) return;
     try {
       const response = await fetch("/api/long-term-savings", {
         method: "PUT",
@@ -606,10 +707,14 @@ export default function Accounts() {
       await fetchMetals();
     } catch (error) {
       console.error("Error updating current cash savings:", error);
+      setActionError("Could not save cash savings. Your value is still here.");
+    } finally {
+      endAction();
     }
   };
 
   const handleManualPricesUpdate = async () => {
+    if (!beginAction("prices")) return;
     const gold24kPerGram = pricesForm.gold_per_oz / 31.1035;
     const gold21kPerGram = gold24kPerGram * (21 / 24);
 
@@ -633,10 +738,14 @@ export default function Accounts() {
       await fetchMetals();
     } catch (error) {
       console.error("Error updating prices:", error);
+      setActionError("Could not save metal prices. Your values are still here.");
+    } finally {
+      endAction();
     }
   };
 
   const handleRefreshLivePrices = async () => {
+    if (!beginAction("live-prices")) return;
     setRefreshingLivePrices(true);
 
     try {
@@ -673,8 +782,10 @@ export default function Accounts() {
       await fetchMetals();
     } catch (error) {
       console.error("Error refreshing live prices:", error);
+      setActionError("Could not refresh metal prices. The previous prices are still shown.");
     } finally {
       setRefreshingLivePrices(false);
+      endAction();
     }
   };
 
@@ -682,27 +793,36 @@ export default function Accounts() {
     if (activeTab === "current") {
       return (
         <>
-          <input
-            type="text"
-            className={styles.formInput}
-            placeholder="Where is the money?"
-            value={formData.location || ""}
-            onChange={(event) => setFormData({ ...formData, location: event.target.value })}
-          />
-          <input
-            type="number"
-            className={styles.formInput}
-            placeholder="Amount"
-            value={formData.amount || ""}
-            onChange={(event) => setFormData({ ...formData, amount: parseFloat(event.target.value) || 0 })}
-          />
-          <input
-            type="text"
-            className={styles.formInput}
-            placeholder="Notes"
-            value={formData.notes || ""}
-            onChange={(event) => setFormData({ ...formData, notes: event.target.value })}
-          />
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Location</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              placeholder="Where is the money?" aria-label="Location"
+              value={formData.location || ""}
+              onChange={(event) => setFormData({ ...formData, location: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Amount</span>
+            <MoneyInput
+              type="number"
+              className={styles.formInput}
+              placeholder="Amount" aria-label="Amount"
+              value={formData.amount || ""}
+              onChange={(event) => setFormData({ ...formData, amount: parseFloat(event.target.value) || 0 })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Notes (optional)</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              placeholder="Notes" aria-label="Notes"
+              value={formData.notes || ""}
+              onChange={(event) => setFormData({ ...formData, notes: event.target.value })}
+            />
+          </label>
         </>
       );
     }
@@ -710,40 +830,53 @@ export default function Accounts() {
     if (activeTab === "expected") {
       return (
         <>
-          <input
-            type="text"
-            className={styles.formInput}
-            placeholder="Source"
-            aria-label="Source"
-            maxLength={500}
-            value={formData.source || ""}
-            onChange={(event) => setFormData({ ...formData, source: event.target.value })}
-          />
-          <input
-            type="date"
-            className={styles.formInput}
-            aria-label="Expected date"
-            value={formData.expected_date || ""}
-            onChange={(event) => setFormData({ ...formData, expected_date: event.target.value })}
-          />
-          <input
-            type="number"
-            className={styles.formInput}
-            placeholder="Expected amount"
-            aria-label="Expected amount"
-            min="0" step="0.01" inputMode="decimal"
-            value={formData.amount ?? ""}
-            onChange={(event) => setFormData({ ...formData, amount: event.target.value })}
-          />
-          <input
-            type="text"
-            className={styles.formInput}
-            placeholder="Notes"
-            aria-label="Notes"
-            maxLength={2000}
-            value={formData.notes || ""}
-            onChange={(event) => setFormData({ ...formData, notes: event.target.value })}
-          />
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Source</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              placeholder="Source"
+              aria-label="Source"
+              ref={sourceInputRef}
+              maxLength={500}
+              value={formData.source || ""}
+              onChange={(event) => setFormData({ ...formData, source: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Expected date</span>
+            <input
+              type="date"
+              className={styles.formInput}
+              aria-label="Expected date"
+              value={formData.expected_date || ""}
+              onChange={(event) => setFormData({ ...formData, expected_date: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Expected amount</span>
+            <MoneyInput
+              type="number"
+              className={styles.formInput}
+              placeholder="Expected amount"
+              aria-label="Expected amount"
+              min="0" step="0.01" inputMode="decimal"
+              value={formData.amount ?? ""}
+              onChange={(event) => setFormData({ ...formData, amount: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Notes (optional)</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              placeholder="Notes"
+              aria-label="Notes"
+              maxLength={2000}
+              value={formData.notes || ""}
+              onChange={(event) => setFormData({ ...formData, notes: event.target.value })}
+            />
+          </label>
         </>
       );
     }
@@ -751,40 +884,53 @@ export default function Accounts() {
     if (activeTab === "payables") {
       return (
         <>
-          <input
-            type="text"
-            className={styles.formInput}
-            placeholder="Pay to"
-            aria-label="Pay to"
-            maxLength={500}
-            value={formData.source || ""}
-            onChange={(event) => setFormData({ ...formData, source: event.target.value })}
-          />
-          <input
-            type="date"
-            className={styles.formInput}
-            aria-label="Pay date"
-            value={formData.pay_date || ""}
-            onChange={(event) => setFormData({ ...formData, pay_date: event.target.value })}
-          />
-          <input
-            type="number"
-            className={styles.formInput}
-            placeholder="Amount"
-            aria-label="Amount"
-            min="0" step="0.01" inputMode="decimal"
-            value={formData.amount ?? ""}
-            onChange={(event) => setFormData({ ...formData, amount: event.target.value })}
-          />
-          <input
-            type="text"
-            className={styles.formInput}
-            placeholder="Notes"
-            aria-label="Notes"
-            maxLength={2000}
-            value={formData.notes || ""}
-            onChange={(event) => setFormData({ ...formData, notes: event.target.value })}
-          />
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Pay to</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              placeholder="Pay to"
+              aria-label="Pay to"
+              ref={sourceInputRef}
+              maxLength={500}
+              value={formData.source || ""}
+              onChange={(event) => setFormData({ ...formData, source: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Pay date</span>
+            <input
+              type="date"
+              className={styles.formInput}
+              aria-label="Pay date"
+              value={formData.pay_date || ""}
+              onChange={(event) => setFormData({ ...formData, pay_date: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Amount</span>
+            <MoneyInput
+              type="number"
+              className={styles.formInput}
+              placeholder="Amount"
+              aria-label="Amount"
+              min="0" step="0.01" inputMode="decimal"
+              value={formData.amount ?? ""}
+              onChange={(event) => setFormData({ ...formData, amount: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Notes (optional)</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              placeholder="Notes"
+              aria-label="Notes"
+              maxLength={2000}
+              value={formData.notes || ""}
+              onChange={(event) => setFormData({ ...formData, notes: event.target.value })}
+            />
+          </label>
         </>
       );
     }
@@ -792,33 +938,43 @@ export default function Accounts() {
     if (activeTab === "recurring") {
       return (
         <>
-          <input
-            type="text"
-            className={styles.formInput}
-            placeholder="Target"
-            value={formData.target || ""}
-            onChange={(event) => setFormData({ ...formData, target: event.target.value })}
-          />
-          <select
-            className={styles.formInput}
-            value={formData.type || "Personal"}
-            onChange={(event) => setFormData({ ...formData, type: event.target.value })}
-          >
-            {recurringTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            className={styles.formInput}
-            placeholder="Amount"
-            value={formData.amount || ""}
-            onChange={(event) => setFormData({ ...formData, amount: parseFloat(event.target.value) || 0 })}
-          />
           <label className={styles.formField}>
-            <span className={styles.formLabel}>Last paid · optional</span>
+            <span className={styles.formLabel}>Payment to</span>
+            <input
+              type="text"
+              className={styles.formInput}
+              placeholder="Payment to" aria-label="Payment to"
+              value={formData.target || ""}
+              onChange={(event) => setFormData({ ...formData, target: event.target.value })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Payment type</span>
+            <select
+              aria-label="Payment type"
+              className={styles.formInput}
+              value={formData.type || "Personal"}
+              onChange={(event) => setFormData({ ...formData, type: event.target.value })}
+            >
+              {recurringTypes.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Amount</span>
+            <MoneyInput
+              type="number"
+              className={styles.formInput}
+              placeholder="Amount" aria-label="Amount"
+              value={formData.amount || ""}
+              onChange={(event) => setFormData({ ...formData, amount: parseFloat(event.target.value) || 0 })}
+            />
+          </label>
+          <label className={styles.formField}>
+            <span className={styles.formLabel}>Last paid (optional)</span>
             <input
               type="date"
               className={styles.formInput}
@@ -842,7 +998,7 @@ export default function Accounts() {
     const startDate = activeTab === "expected" ? formData.expected_date : formData.pay_date;
 
     return (
-      <div className={styles.formCard} aria-busy={formSubmitting}>
+      <div ref={accountFormRef} className={styles.formCard} aria-busy={formSubmitting}>
         <fieldset className={styles.formFields} disabled={formSubmitting || formUncertain} onChange={() => setFormError("")}>
           <div className={styles.formGrid}>{renderFormFields()}</div>
           {showAdvanced && <details key={`${activeTab}-${editingId ?? "new"}`} className={styles.advanced}>
@@ -850,7 +1006,7 @@ export default function Accounts() {
             <div className={styles.advancedFields}>
               {activeTab === "expected" && <label className={styles.formField}>
                 <span className={styles.formLabel}>Add to savings plan (optional)</span>
-                <input type="number" aria-label="Add to savings plan (optional)" className={styles.formInput} min="0" max={formData.amount === "" ? undefined : formData.amount} step="0.01" inputMode="decimal"
+                <MoneyInput type="number" aria-label="Add to savings plan (optional)" className={styles.formInput} min="0" max={formData.amount === "" ? undefined : formData.amount} step="0.01" inputMode="decimal"
                   aria-describedby={supportsMonthlyRepeat && monthlyRepeat.enabled ? "expected-repeat-savings-help" : undefined}
                   placeholder="Amount" value={formData.planned_save_amount ?? ""}
                   onChange={(event) => setFormData({ ...formData, planned_save_amount: event.target.value === "" ? "" : Number(event.target.value) })} />
@@ -993,7 +1149,7 @@ export default function Accounts() {
           </button>
           <button type="button" className={styles.deleteButton} onClick={() => handleDelete(item.id)}>
             <span className={styles.mobileIcon} aria-hidden="true">⌫</span>
-            <span className={styles.buttonLabel}>Delete</span>
+            <span className={styles.buttonLabel}>{pendingAction === `delete:${getTableName(activeTab)}:${item.id}` ? "Deleting…" : "Delete"}</span>
           </button>
         </div>
         {canRevealMeta && isMetaExpanded ? (
@@ -1064,7 +1220,7 @@ export default function Accounts() {
                   </span>
                   <strong className={styles.monthGroupAmount}>${formatMoney(total)}</strong>
                   <span className={styles.monthGroupChevron} aria-hidden="true">
-                    {isOpen ? "⌃" : "⌄"}
+                    <AppIcon name="chevron" size={18} />
                   </span>
                 </button>
               </div>
@@ -1106,8 +1262,8 @@ export default function Accounts() {
               <div><dt>Cash</dt><dd>${formatMoney(cashSavingsAmount)}</dd></div>
             </dl>
           </section>
-          <section className={`${styles.planMetricCard} ${styles.projectedSavingsCard}`} aria-labelledby="planned-savings-title">
-            <h3 id="planned-savings-title" className={styles.savingsMetricLabel}>Planned savings</h3>
+          <section className={`${styles.planMetricCard} ${styles.projectedSavingsCard}`} aria-labelledby="expected-savings-title">
+            <h3 id="expected-savings-title" className={styles.savingsMetricLabel}>Expected savings</h3>
             <strong className={styles.savingsMetricValue}>${formatMoney(summary.longTermSavings + plannedAmount)}</strong>
             <p className={styles.savingsMetricNote}>Current + planned additions</p>
             <div className={styles.savingsAddition}>
@@ -1131,7 +1287,7 @@ export default function Accounts() {
                 <span className={styles.monthGroupMeta}>{formatItemCount(savingsPlan.items.length)} · all registered dates</span>
               </span>
               <span className={styles.monthGroupAmount}>${formatMoney(plannedAmount)}</span>
-              <span className={styles.monthGroupChevron} aria-hidden="true">{savingsPlanExpanded ? "⌃" : "⌄"}</span>
+              <span className={styles.monthGroupChevron} aria-hidden="true"><AppIcon name="chevron" size={18} /></span>
             </button>
           </h3>
           <div id="savings-plan-content" hidden={!savingsPlanExpanded}>
@@ -1152,17 +1308,20 @@ export default function Accounts() {
             </div>
 
             {showSavingsPlanForm ? (
-              <div className={`${styles.formCard} ${styles.planFormCard}`}>
-                <div className={styles.formGrid}>
-                  <input
-                    type="text"
-                    className={styles.formInput}
-                    placeholder="Source or purpose"
-                    value={savingsPlanForm.source}
-                    onChange={(event) =>
-                      setSavingsPlanForm({ ...savingsPlanForm, source: event.target.value })
-                    }
-                  />
+              <div className={`${styles.formCard} ${styles.planFormCard}`} aria-busy={pendingAction === "savings-plan"}>
+                <fieldset className={`${styles.formFields} ${styles.formGrid}`} disabled={savingsPlanUncertain}>
+                  <label className={styles.formField}>
+                    <span className={styles.formLabel}>Source or purpose</span>
+                    <input
+                      type="text"
+                      className={styles.formInput}
+                      placeholder="Source or purpose" aria-label="Source or purpose"
+                      value={savingsPlanForm.source}
+                      onChange={(event) =>
+                        setSavingsPlanForm({ ...savingsPlanForm, source: event.target.value })
+                      }
+                    />
+                  </label>
                   <label className={styles.formField}>
                     <span className={styles.formLabel}>Date (optional)</span>
                     <input
@@ -1174,38 +1333,44 @@ export default function Accounts() {
                       }
                     />
                   </label>
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    className={styles.formInput}
-                    placeholder="Amount"
-                    value={savingsPlanForm.amount}
-                    onChange={(event) =>
-                      setSavingsPlanForm({ ...savingsPlanForm, amount: event.target.value })
-                    }
-                  />
-                  <input
-                    type="text"
-                    className={styles.formInput}
-                    placeholder="Notes"
-                    value={savingsPlanForm.notes}
-                    onChange={(event) =>
-                      setSavingsPlanForm({ ...savingsPlanForm, notes: event.target.value })
-                    }
-                  />
-                </div>
+                  <label className={styles.formField}>
+                    <span className={styles.formLabel}>Amount</span>
+                    <MoneyInput
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      className={styles.formInput}
+                      placeholder="Amount" aria-label="Amount"
+                      value={savingsPlanForm.amount}
+                      onChange={(event) =>
+                        setSavingsPlanForm({ ...savingsPlanForm, amount: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label className={styles.formField}>
+                    <span className={styles.formLabel}>Notes (optional)</span>
+                    <input
+                      type="text"
+                      className={styles.formInput}
+                      placeholder="Notes" aria-label="Notes"
+                      value={savingsPlanForm.notes}
+                      onChange={(event) =>
+                        setSavingsPlanForm({ ...savingsPlanForm, notes: event.target.value })
+                      }
+                    />
+                  </label>
+                </fieldset>
                 <div className={styles.formActions}>
                   <button
                     type="button"
                     className={styles.primaryButton}
                     onClick={handleSavingsPlanSubmit}
-                    disabled={planFormInvalid}
+                    disabled={planFormInvalid || savingsPlanUncertain}
                   >
-                    {savingsPlanEditingId ? "Save amount" : "Add amount"}
+                    {pendingAction === "savings-plan" ? "Saving…" : savingsPlanEditingId ? "Save amount" : "Add amount"}
                   </button>
                   <button type="button" className={styles.secondaryButton} onClick={resetSavingsPlanForm}>
-                    Cancel
+                    {savingsPlanUncertain ? "Close form" : "Cancel"}
                   </button>
                 </div>
               </div>
@@ -1242,7 +1407,7 @@ export default function Accounts() {
                       className={styles.deleteButton}
                       onClick={() => handleSavingsPlanDelete(item.id)}
                     >
-                      Delete
+                      {pendingAction === `delete:savings:${item.id}` ? "Deleting…" : "Delete"}
                     </button>
                   </div>
                 </article>
@@ -1375,7 +1540,7 @@ export default function Accounts() {
                             onClick={() => handleDelete(item.id)}
                           >
                             <span className={styles.mobileIcon} aria-hidden="true">⌫</span>
-                            <span className={styles.buttonLabel}>Delete</span>
+                            <span className={styles.buttonLabel}>{pendingAction === `delete:recurring:${item.id}` ? "Deleting…" : "Delete"}</span>
                           </button>
                         </div>
                         {paymentErrors[item.id] && (
@@ -1411,7 +1576,7 @@ export default function Accounts() {
                 <h3 className={styles.groupTitle}>Current cash savings</h3>
               </div>
               {cashSavingsEditing ? (
-                <input
+                <MoneyInput
                   type="number"
                   className={styles.inlineInput}
                   min="0"
@@ -1437,7 +1602,7 @@ export default function Accounts() {
               ) : (
                 <>
                   <button type="button" className={styles.actionButton} onClick={handleCashSavingsUpdate}>
-                    Save cash savings
+                    {pendingAction === "cash-savings" ? "Saving…" : "Save cash savings"}
                   </button>
                   <button
                     type="button"
@@ -1457,14 +1622,17 @@ export default function Accounts() {
 
         <section className={styles.metalsCard}>
         <div className={styles.metalsHeader}>
-          <h2 className={styles.metalsValue}>${formatMoney(metals.values.total || 0)}</h2>
+          <div className={styles.metalsHeading}>
+            <h3 className={styles.groupTitle}>Metals</h3>
+            <strong className={styles.metalsValue}>${formatMoney(metals.values.total || 0)}</strong>
+          </div>
           <button
             type="button"
             className={styles.primaryButton}
             onClick={handleRefreshLivePrices}
             disabled={refreshingLivePrices}
           >
-            {refreshingLivePrices ? "Refreshing..." : "Refresh live prices"}
+            {refreshingLivePrices ? "Refreshing…" : "Refresh live prices"}
           </button>
         </div>
 
@@ -1507,7 +1675,7 @@ export default function Accounts() {
                 <div className={styles.itemMain}>
                   <div className={styles.itemLine}>
                     <span className={styles.itemTitle}>{metal.label}</span>
-                    <span className={styles.itemMeta}>${metal.price?.toFixed(2)} / {metal.quantitySuffix}</span>
+                    <span className={styles.itemMeta}>${amountsHidden ? HIDDEN_AMOUNT : metal.price?.toFixed(2)} / {metal.quantitySuffix}</span>
                     <span className={styles.mobileReveal}>
                       {expandedMetaIds.includes(`metal:${metal.quantityKey}`) ? "Hide" : "Details"}
                     </span>
@@ -1515,10 +1683,11 @@ export default function Accounts() {
                 </div>
               </button>
               {metalsEditing ? (
-                <input
+                <MoneyInput
                   type="number"
                   className={styles.inlineInput}
                   step="0.01"
+                  aria-label={`${metal.label} holdings`}
                   value={metalsForm[metal.quantityKey] || ""}
                   onChange={(event) =>
                     setMetalsForm({
@@ -1529,7 +1698,7 @@ export default function Accounts() {
                 />
               ) : (
                 <span className={styles.itemMetaValue}>
-                  {(metals.holdings[metal.quantityKey] || 0).toFixed(2)}
+                  {amountsHidden ? HIDDEN_AMOUNT : (metals.holdings[metal.quantityKey] || 0).toFixed(2)}
                   {metal.quantitySuffix}
                 </span>
               )}
@@ -1538,7 +1707,7 @@ export default function Accounts() {
                 <div className={styles.itemDetail}>
                   <strong className={styles.itemDetailTitle}>{metal.label}</strong>
                   <span className={styles.itemDetailText}>
-                    ${metal.price?.toFixed(2)} / {metal.quantitySuffix}
+                    ${amountsHidden ? HIDDEN_AMOUNT : metal.price?.toFixed(2)} / {metal.quantitySuffix}
                   </span>
                 </div>
               ) : null}
@@ -1554,7 +1723,7 @@ export default function Accounts() {
           ) : (
             <>
               <button type="button" className={styles.actionButton} onClick={handleMetalsUpdate}>
-                Save holdings
+                {pendingAction === "metals" ? "Saving…" : "Save holdings"}
               </button>
               <button
                 type="button"
@@ -1578,28 +1747,34 @@ export default function Accounts() {
         {pricesEditing && (
           <div className={styles.formCard}>
             <div className={styles.formGrid}>
-              <input
-                type="number"
-                className={styles.formInput}
-                placeholder="Gold per oz"
-                value={pricesForm.gold_per_oz || ""}
-                onChange={(event) =>
-                  setPricesForm({ ...pricesForm, gold_per_oz: parseFloat(event.target.value) || 0 })
-                }
-              />
-              <input
-                type="number"
-                className={styles.formInput}
-                placeholder="Silver per kg"
-                value={pricesForm.silver_per_kg || ""}
-                onChange={(event) =>
-                  setPricesForm({ ...pricesForm, silver_per_kg: parseFloat(event.target.value) || 0 })
-                }
-              />
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>Gold per oz</span>
+                <MoneyInput
+                  type="number"
+                  className={styles.formInput}
+                  placeholder="Gold per oz" aria-label="Gold per oz"
+                  value={pricesForm.gold_per_oz || ""}
+                  onChange={(event) =>
+                    setPricesForm({ ...pricesForm, gold_per_oz: parseFloat(event.target.value) || 0 })
+                  }
+                />
+              </label>
+              <label className={styles.formField}>
+                <span className={styles.formLabel}>Silver per kg</span>
+                <MoneyInput
+                  type="number"
+                  className={styles.formInput}
+                  placeholder="Silver per kg" aria-label="Silver per kg"
+                  value={pricesForm.silver_per_kg || ""}
+                  onChange={(event) =>
+                    setPricesForm({ ...pricesForm, silver_per_kg: parseFloat(event.target.value) || 0 })
+                  }
+                />
+              </label>
             </div>
             <div className={styles.formActions}>
               <button type="button" className={styles.primaryButton} onClick={handleManualPricesUpdate}>
-                Save prices
+                {pendingAction === "prices" ? "Saving…" : "Save prices"}
               </button>
               <button
                 type="button"
@@ -1633,7 +1808,7 @@ export default function Accounts() {
               <p className={styles.savingsMetricNote}>Excluded from savings totals</p>
             </div>
             {pensionEditing ? (
-              <input
+              <MoneyInput
                 type="number"
                 className={styles.inlineInput}
                 min="0"
@@ -1655,7 +1830,7 @@ export default function Accounts() {
             ) : (
               <>
                 <button type="button" className={styles.actionButton} onClick={handlePensionUpdate}>
-                  Save pension
+                  {pendingAction === "pension" ? "Saving…" : "Save pension"}
                 </button>
                 <button
                   type="button"
@@ -1677,36 +1852,51 @@ export default function Accounts() {
 
   if (loading) {
     return (
-      <div className={styles.loading}>
-        <div className={styles.spinner}></div>
+      <div className={styles.loading} role="status" aria-label="Loading Money">
+        <div className={styles.spinner} aria-hidden="true"></div>
       </div>
     );
   }
 
   const activeTabMeta = tabs.find((tab) => tab.id === activeTab);
+  const activeDataKeys = activeTab === "metals" ? ["metals", "savings"] : ["accounts"];
+  const activeDataFailed = activeDataKeys.some((key) => Boolean(loadErrors[key]));
+  const activeDataReady = !activeDataFailed && activeDataKeys.every((key) => loadedData[key]);
+  const displayLoadedAmount = (value, key, suffix = "") => loadErrors[key] ? "Unavailable"
+    : loadedData[key] ? `$${formatMoney(value)}${suffix}` : "Loading…";
   const canAdd = activeTab !== "metals";
   const overviewAmounts = { current: summary.cash, expected: summary.expected, payables: summary.owe, recurring: summary.monthly, metals: summary.longTermSavings };
 
   return (
-    <div className={styles.container}>
+    <main className={styles.container}>
       <AppHeader title="Money" />
+      {Object.values(loadErrors).some(Boolean) && <div className={styles.feedback} role="alert">
+        <p>{Object.values(loadErrors).filter(Boolean).join(" ")}</p>
+        <button type="button" className={styles.secondaryButton} disabled={retrying || formSubmitting || Boolean(pendingAction)} onClick={retryLoads}>
+          {retrying ? "Loading…" : "Retry"}
+        </button>
+      </div>}
+      {actionError && <div ref={actionErrorRef} tabIndex={-1} className={styles.feedback} role="alert">
+        <p>{actionError}</p>
+        <button type="button" className={styles.secondaryButton} onClick={() => setActionError("")}>Dismiss</button>
+      </div>}
       <div className={styles.header}>
         <div className={styles.summaryGrid}>
           <div className={styles.summaryCard}>
             <span className={styles.summaryLabel}>Cash</span>
-            <strong>${formatMoney(summary.cash)}</strong>
+            <strong>{displayLoadedAmount(summary.cash, "accounts")}</strong>
           </div>
           <div className={styles.summaryCard}>
             <span className={styles.summaryLabel}>Expected</span>
-            <strong>${formatMoney(summary.expected)}</strong>
+            <strong>{displayLoadedAmount(summary.expected, "accounts")}</strong>
           </div>
           <div className={styles.summaryCard}>
             <span className={styles.summaryLabel}>Savings</span>
-            <strong>${formatMoney(summary.longTermSavings)}</strong>
+            <strong>{displayLoadedAmount(summary.longTermSavings, "metals")}</strong>
           </div>
           <div className={styles.summaryCard}>
-            <span className={styles.summaryLabel}>Owe</span>
-            <strong>${formatMoney(summary.owe)}</strong>
+            <span className={styles.summaryLabel}>Payables</span>
+            <strong>{displayLoadedAmount(summary.owe, "accounts")}</strong>
           </div>
         </div>
       </div>
@@ -1714,29 +1904,29 @@ export default function Accounts() {
       {!activeTab && <nav ref={overviewRef} className={styles.overview} aria-label="Money areas">
         {tabs.map((tab) => (
           <button key={tab.id} data-area={tab.id} type="button" aria-label={tab.name} className={styles.overviewRow}
-            disabled={formSubmitting} onClick={() => selectTab(tab.id)}>
+            disabled={formSubmitting || Boolean(pendingAction)} onClick={() => selectTab(tab.id)}>
             <span className={styles.areaIcon}><AppIcon name={tab.icon} /></span>
             <span className={styles.areaText}><strong>{tab.name}</strong><span>{tab.description}</span></span>
-            <span className={styles.areaAmount}>${formatMoney(overviewAmounts[tab.id] || 0)}{tab.id === "recurring" ? "/mo" : ""}</span>
+            <span className={styles.areaAmount}>{displayLoadedAmount(overviewAmounts[tab.id] || 0, tab.id === "metals" ? "metals" : "accounts", tab.id === "recurring" ? "/mo" : "")}</span>
             <AppIcon name="chevron" size={18} />
           </button>
         ))}
       </nav>}
-      {activeTab && <button type="button" className={styles.backButton} disabled={formSubmitting} onClick={() => selectTab(null)}>← Money overview</button>}
+      {activeTab && <button type="button" className={styles.backButton} disabled={formSubmitting || Boolean(pendingAction)} onClick={() => selectTab(null)}>← Money overview</button>}
 
       {activeTab && <section className={styles.section}>
         <div className={styles.sectionHeader}>
           <h2 ref={detailHeadingRef} tabIndex={-1} className={styles.sectionTitle}>{activeTabMeta?.name}</h2>
 
-          {activeTab === "recurring" && (
+          {activeTab === "recurring" && activeDataReady && (
             <p className={styles.sectionTotal}>Total · ${formatMoney(summary.monthly)}/mo</p>
           )}
 
-          {canAdd && (
+          {canAdd && activeDataReady && (
             <button
               type="button"
               className={styles.primaryButton}
-              disabled={formSubmitting || formUncertain}
+              disabled={formSubmitting || formUncertain || Boolean(pendingAction)}
               onClick={() => {
                 if (formSubmittingRef.current) return;
                 setShowAddForm(true);
@@ -1749,11 +1939,15 @@ export default function Accounts() {
           )}
         </div>
 
-        {renderForm()}
-        {renderCurrentTab()}
+        {activeDataReady ? <fieldset className={styles.actionFields} disabled={formSubmitting || Boolean(pendingAction)} aria-busy={formSubmitting || Boolean(pendingAction)}>
+          {renderForm()}
+          {renderCurrentTab()}
+        </fieldset> : <p className={styles.emptyState} role="status">
+          {activeDataFailed ? "This area is unavailable. Use Retry above to load it." : "Loading this area…"}
+        </p>}
       </section>}
 
       <BottomNav active="accounts" onActiveNavigate={activeTab ? () => selectTab(null) : undefined} />
-    </div>
+    </main>
   );
 }

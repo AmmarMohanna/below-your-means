@@ -18,10 +18,27 @@ test('the current entry date uses Beirut across the UTC midnight boundary', (con
 test('edited values map exactly to persistence and category is recomputed', () => {
   const edited = { ...draft, type: 'income', amount: '512.35', scope: 'business', description: '  consulting  ', date: '2026-02-02' };
   const { created_at, ...payload } = buildTransactionPayload(edited);
-  assert.deepEqual(payload, { type: 'income', amount: 512.35, scope: 'business', notes: 'Consulting', date: '2026-02-02', category: 'Income' });
+  assert.deepEqual(payload, { type: 'income', amount: 512.35, scope: 'business', expense_group: null, notes: 'Consulting', date: '2026-02-02', category: 'Income' });
   assert.match(created_at, /^\d{4}-\d{2}-\d{2} /);
   assert.equal(buildTransactionPayload({ ...draft, scope: 'business' }).category, 'Business');
   assert.equal(buildTransactionPayload(draft).category, 'Other');
+});
+
+test('expense groups remain independent of scope and category, while income has no group', () => {
+  assert.equal(buildTransactionPayload(draft).expense_group, 'usual');
+  for (const scope of ['personal', 'business']) {
+    for (const expense_group of ['usual', 'luxury', 'charity']) {
+      const payload = buildTransactionPayload({ ...draft, scope, expense_group });
+      assert.equal(payload.expense_group, expense_group);
+      assert.equal(payload.scope, scope);
+      assert.equal(payload.category, scope === 'business' ? 'Business' : 'Other');
+      assert.equal(buildTransactionPayload({ ...draft, type: 'income', expense_group }).expense_group, null);
+    }
+  }
+  for (const expense_group of [null, '', 'other', 'Luxury', false, []]) {
+    assert.ok(validateEntryFields({ ...draft, expense_group }).expense_group);
+    assert.throws(() => buildTransactionPayload({ ...draft, expense_group }));
+  }
 });
 
 test('invalid and unresolved fields cannot produce save payloads', () => {
@@ -65,6 +82,23 @@ test('POST rejects oversized and malformed JSON without a write', async () => {
   assert.equal((await post(new Request('https://example.test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' }))).status, 400);
   assert.equal((await post(request(body, { 'Content-Type': 'application/jsonjunk' }))).status, 415);
   assert.equal(writes, 0);
+});
+
+test('POST preserves each expense group, defaults older clients, and clears groups for income', async () => {
+  const writes = [];
+  const post = createTransactionPost({ isAuthenticated: async () => true, addTransaction: async value => { writes.push(value); return { lastInsertRowid: writes.length }; } });
+  for (const expense_group of ['usual', 'luxury', 'charity']) {
+    assert.equal((await post(request({ ...body, expense_group }))).status, 200);
+    assert.equal(writes.at(-1).expense_group, expense_group);
+  }
+  assert.equal((await post(request())).status, 200);
+  assert.equal(writes.at(-1).expense_group, 'usual');
+  assert.equal((await post(request({ ...body, type: 'income', expense_group: 'charity' }))).status, 200);
+  assert.equal(writes.at(-1).expense_group, null);
+  for (const expense_group of [null, '', 'other', {}, 2]) {
+    assert.equal((await post(request({ ...body, expense_group }))).status, 400);
+  }
+  assert.equal(writes.length, 5);
 });
 
 test('POST failures are sanitized and identify an uncertain write without retrying', async () => {

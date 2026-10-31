@@ -1,19 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 
 import BottomNav from "@/components/BottomNav";
 import AppHeader from "@/components/AppHeader";
+import NotificationSettings from "@/components/NotificationSettings";
+import { disablePushOnLogout } from "@/lib/push-client";
 
 import styles from "./settings.module.css";
+
+const historyLabels = {
+  transactions: "Entry",
+  current_money: "Current money",
+  expected_money: "Expected income",
+  payables: "Payable",
+  recurring: "Recurring payment",
+  projects: "Project",
+  long_term_savings: "Current savings",
+  savings_plan: "Savings goal",
+  savings_plan_items: "Savings plan amount",
+  metals: "Metal holdings",
+  prayers: "Prayer and fasting counters",
+  gym_payments: "Training payment",
+  gym_sessions: "Training day",
+  reminders: "Reminder",
+};
 
 function formatHistoryTitle(entry) {
   const record = entry.after || entry.before || {};
 
   if (entry.table_name === "transactions") {
-    return record.notes || record.category || "Transaction";
+    return record.notes || record.category || "Entry";
   }
 
   if (entry.table_name === "current_money") {
@@ -25,7 +44,7 @@ function formatHistoryTitle(entry) {
   }
 
   if (entry.table_name === "recurring") {
-    return record.target || "Recurring";
+    return record.target || "Recurring payment";
   }
 
   if (entry.table_name === "projects") {
@@ -45,14 +64,19 @@ function formatHistoryTitle(entry) {
   }
 
   if (entry.table_name === "gym_payments" || entry.table_name === "gym_sessions") {
-    return record.notes || record.date || "Gym";
+    return record.notes || record.date || historyLabels[entry.table_name];
   }
 
-  return entry.table_name.replaceAll("_", " ");
+  if (entry.table_name === "reminders") {
+    return record.title || "Reminder";
+  }
+
+  return historyLabels[entry.table_name] || entry.table_name.replaceAll("_", " ");
 }
 
 function formatHistoryMeta(entry) {
-  return `${entry.action} • ${entry.table_name.replaceAll("_", " ")}`;
+  const action = { create: "Added", update: "Updated", delete: "Deleted" }[entry.action] || entry.action;
+  return `${action} • ${historyLabels[entry.table_name] || entry.table_name.replaceAll("_", " ")}`;
 }
 
 export default function Settings() {
@@ -66,8 +90,22 @@ export default function Settings() {
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [undoingId, setUndoingId] = useState(null);
   const [expandedHistoryIds, setExpandedHistoryIds] = useState([]);
+  const [notificationBusy, setNotificationBusy] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  const [exportError, setExportError] = useState("");
+  const [backupError, setBackupError] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const [undoError, setUndoError] = useState("");
+  const [importFailed, setImportFailed] = useState(false);
+  const dataActionRef = useRef(false);
+  const undoingRef = useRef(false);
+  const fileInputRef = useRef(null);
+  const dataBusy = exporting || downloadingBackup || importing;
 
   const fetchHistory = useCallback(async () => {
+    setLoadingHistory(true);
+    setHistoryError("");
     try {
       const response = await fetch("/api/history?limit=8");
       if (!response.ok) {
@@ -81,6 +119,7 @@ export default function Settings() {
       setHistory(await response.json());
     } catch (error) {
       console.error("History error:", error);
+      setHistoryError("Could not load recent changes.");
     } finally {
       setLoadingHistory(false);
     }
@@ -97,6 +136,9 @@ export default function Settings() {
   };
 
   const handleExportData = async () => {
+    if (dataActionRef.current || undoingRef.current) return;
+    dataActionRef.current = true;
+    setExportError("");
     setExporting(true);
 
     try {
@@ -110,7 +152,9 @@ export default function Settings() {
         fetch("/api/reminders"),
       ]);
 
-      if (!transactionsRes.ok) throw new Error("Failed to fetch transactions");
+      if ([transactionsRes, accountsRes, metalsRes, savingsPlanRes, lifestyleRes, remindersRes].some((response) => !response.ok)) {
+        throw new Error("Could not load all export data");
+      }
 
       const transactions = await transactionsRes.json();
       const accounts = accountsRes.ok ? await accountsRes.json() : {};
@@ -122,12 +166,13 @@ export default function Settings() {
       const workbook = XLSX.utils.book_new();
 
       const transactionsData = [
-        ["Date", "Category", "Type", "Scope", "Amount", "Notes"],
+        ["Date", "Category", "Type", "Scope", "Expense group", "Amount", "Notes"],
         ...transactions.map((transaction) => [
           transaction.date,
           transaction.category,
           transaction.type,
           transaction.scope || "personal",
+          transaction.type === "expense" ? transaction.expense_group || "usual" : "",
           transaction.amount,
           transaction.notes || "",
         ]),
@@ -336,12 +381,17 @@ export default function Settings() {
       );
     } catch (error) {
       console.error("Export error:", error);
+      setExportError("Could not create a complete export. Try again.");
     } finally {
       setExporting(false);
+      dataActionRef.current = false;
     }
   };
 
   const handleDownloadBackup = async () => {
+    if (dataActionRef.current || undoingRef.current) return;
+    dataActionRef.current = true;
+    setBackupError("");
     setDownloadingBackup(true);
 
     try {
@@ -361,13 +411,15 @@ export default function Settings() {
       URL.revokeObjectURL(url);
     } catch (error) {
       console.error("Backup download error:", error);
+      setBackupError("Could not download the backup. Try again.");
     } finally {
       setDownloadingBackup(false);
+      dataActionRef.current = false;
     }
   };
 
   const handleImport = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || dataActionRef.current || undoingRef.current) return;
 
     const confirmed = window.confirm(
       "This will replace the current app data with the selected Excel export. Export Excel or download a backup first if you want an extra rollback point. Continue?"
@@ -375,8 +427,10 @@ export default function Settings() {
 
     if (!confirmed) return;
 
+    dataActionRef.current = true;
     setImporting(true);
     setImportMessage("");
+    setImportFailed(false);
 
     try {
       const formData = new FormData();
@@ -392,29 +446,43 @@ export default function Settings() {
       }
 
       const result = await response.json();
-      setImportMessage(result.backupLabel || "Restore complete.");
+      if (result.success !== true) throw new Error("Restore was not confirmed");
+      setImportMessage("Restore complete.");
       setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       await fetchHistory();
       router.refresh();
     } catch (error) {
       console.error("Import error:", error);
-      setImportMessage("Restore failed. Your existing data should still be recoverable from the automatic backup.");
+      setImportFailed(true);
+      setImportMessage("Restore could not be completed. Check your data before trying again.");
     } finally {
       setImporting(false);
+      dataActionRef.current = false;
     }
   };
 
   const handleLogout = async () => {
+    if (loggingOut || notificationBusy) return;
+    setLoggingOut(true);
+    setLogoutError("");
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await disablePushOnLogout();
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Could not log out. Please try again.");
       router.push("/login");
       router.refresh();
     } catch (error) {
-      console.error("Logout error:", error);
+      setLogoutError(`${error.message || "Could not stop notifications on this device."} You are still logged in.`);
+    } finally {
+      setLoggingOut(false);
     }
   };
 
   const handleUndo = async (auditId) => {
+    if (undoingRef.current || dataActionRef.current) return;
+    undoingRef.current = true;
+    setUndoError("");
     setUndoingId(auditId);
 
     try {
@@ -431,53 +499,63 @@ export default function Settings() {
       await fetchHistory();
     } catch (error) {
       console.error("Undo error:", error);
+      setUndoError("Could not confirm the undo. Reload recent changes before trying again.");
     } finally {
       setUndoingId(null);
+      undoingRef.current = false;
     }
   };
 
   return (
-    <div className={styles.container}>
+    <main className={styles.container}>
       <AppHeader title="Settings" />
 
       <section className={styles.section}>
+        <h2 className={styles.groupTitle}>Notifications</h2>
+        <NotificationSettings onBusyChange={setNotificationBusy} disabled={loggingOut} />
+
         <h2 className={styles.groupTitle}>Data</h2>
         <div className={styles.card}>
           <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>Export Excel</h2>
+            <h2 className={styles.cardTitle}>Excel export</h2>
             <button
               type="button"
               className={styles.primaryButton}
               onClick={handleExportData}
-              disabled={exporting}
+              disabled={dataBusy || undoingId !== null}
             >
-              {exporting ? "Preparing..." : "Export Excel"}
+              {exporting ? "Preparing…" : "Export Excel"}
             </button>
           </div>
+          {exportError && <p className={styles.actionError} role="alert">{exportError}</p>}
         </div>
 
         <div className={styles.card}>
           <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>Download Backup</h2>
+            <h2 className={styles.cardTitle}>Data backup</h2>
             <button
               type="button"
               className={styles.primaryButton}
               onClick={handleDownloadBackup}
-              disabled={downloadingBackup}
+              disabled={dataBusy || undoingId !== null}
             >
-              {downloadingBackup ? "Creating..." : "Download JSON"}
+              {downloadingBackup ? "Creating…" : "Download JSON"}
             </button>
           </div>
+          {backupError && <p className={styles.actionError} role="alert">{backupError}</p>}
         </div>
 
         <details className={styles.card}>
           <summary className={styles.disclosure}>Restore from Excel</summary>
-
+          <div className={styles.disclosureContent}>
           <label className={styles.uploadField}>
             <input
+              ref={fileInputRef}
               type="file"
               accept=".xlsx,.xls"
-              onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
+              aria-label="Excel file to restore"
+              disabled={dataBusy || undoingId !== null}
+              onChange={(event) => { setSelectedFile(event.target.files?.[0] || null); setImportMessage(""); }}
             />
             <span>{selectedFile ? selectedFile.name : "Choose Excel file"}</span>
           </label>
@@ -487,23 +565,29 @@ export default function Settings() {
               type="button"
               className={styles.primaryButton}
               onClick={handleImport}
-              disabled={!selectedFile || importing}
+              disabled={!selectedFile || dataBusy || undoingId !== null}
             >
-              {importing ? "Restoring..." : "Restore workbook"}
+              {importing ? "Restoring…" : "Restore workbook"}
             </button>
           </div>
 
-          {importMessage ? <p className={styles.importMessage}>{importMessage}</p> : null}
+          {importMessage ? <p className={importFailed ? styles.actionError : styles.importMessage} role={importFailed ? "alert" : "status"}>{importMessage}</p> : null}
+          </div>
         </details>
 
         <h2 className={styles.groupTitle}>History</h2>
         <details className={styles.card}>
           <summary className={styles.disclosure}>Recent changes</summary>
+          <div className={styles.disclosureContent}>
+          {(historyError || undoError) && <div className={styles.historyError} role="alert">
+            <p>{historyError || undoError}</p>
+            <button type="button" className={styles.secondaryButton} disabled={loadingHistory || undoingId !== null} onClick={() => { setUndoError(""); fetchHistory(); }}>Reload recent changes</button>
+          </div>}
 
           <div className={styles.historyList}>
             {loadingHistory ? (
-              <div className={styles.emptyState}>Loading...</div>
-            ) : history.length === 0 ? (
+              <div className={styles.emptyState} role="status">Loading recent changes…</div>
+            ) : historyError ? null : history.length === 0 ? (
               <div className={styles.emptyState}>No recent changes.</div>
             ) : (
               history.map((entry) => (
@@ -533,9 +617,9 @@ export default function Settings() {
                     type="button"
                     className={styles.secondaryButton}
                     onClick={() => handleUndo(entry.id)}
-                    disabled={undoingId === entry.id}
+                    disabled={undoingId !== null || dataBusy || Boolean(undoError)}
                   >
-                    {undoingId === entry.id ? "Undoing..." : "Undo"}
+                    {undoingId === entry.id ? "Undoing…" : "Undo"}
                   </button>
                   {expandedHistoryIds.includes(entry.id) ? (
                     <div className={styles.historyDetail}>
@@ -549,20 +633,22 @@ export default function Settings() {
               ))
             )}
           </div>
+          </div>
         </details>
 
         <h2 className={styles.groupTitle}>Account</h2>
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <h2 className={styles.cardTitle}>Log out</h2>
-            <button type="button" className={styles.dangerButton} onClick={handleLogout}>
-              Log out
+            <button type="button" className={styles.dangerButton} onClick={handleLogout} disabled={loggingOut || notificationBusy}>
+              {loggingOut ? "Logging out…" : "Log out"}
             </button>
           </div>
+          {logoutError && <p className={styles.logoutError} role="alert">{logoutError}</p>}
         </div>
       </section>
 
       <BottomNav active="settings" />
-    </div>
+    </main>
   );
 }

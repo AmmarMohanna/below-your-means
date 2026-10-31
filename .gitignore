@@ -60,6 +60,7 @@ logs/
 *.log
 
 # Backups (keep local, don't commit)
+/.bym-src-snapshot.tgz
 /backups/
 /bym-release-backups/
 belowyourmeans-export-*.xlsx

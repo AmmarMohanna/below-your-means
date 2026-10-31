@@ -27,6 +27,11 @@ export function normalizeScope(scope) {
   return scope === 'business' ? 'business' : 'personal';
 }
 
+export function normalizeExpenseGroup(type, group) {
+  if (type !== 'expense') return null;
+  return group ?? 'usual';
+}
+
 function getTransactionCategory(type, scope) {
   if (type === 'income') return 'Income';
   return normalizeScope(scope) === 'business' ? 'Business' : 'Other';
@@ -166,6 +171,9 @@ async function deleteRow(tableName, id, source = 'user') {
 }
 
 async function restoreRow(tableName, row, source = 'undo') {
+  if (tableName === 'transactions') {
+    row = { ...row, expense_group: normalizeExpenseGroup(row.type, row.expense_group) };
+  }
   const columns = (await getTableColumns(tableName)).filter((column) =>
     Object.prototype.hasOwnProperty.call(row, column)
   );
@@ -218,7 +226,7 @@ export async function getAllTransactions() {
   const rows = await allSql(
     'SELECT * FROM transactions ORDER BY date DESC, created_at DESC, id DESC'
   );
-  return rows.map((row) => ({ ...row, scope: normalizeScope(row.scope) }));
+  return rows.map((row) => ({ ...row, scope: normalizeScope(row.scope), expense_group: normalizeExpenseGroup(row.type, row.expense_group) }));
 }
 
 export async function getTransactionsByDateRange(startDate, endDate) {
@@ -230,15 +238,16 @@ export async function getTransactionsByDateRange(startDate, endDate) {
     `,
     [startDate, endDate]
   );
-  return rows.map((row) => ({ ...row, scope: normalizeScope(row.scope) }));
+  return rows.map((row) => ({ ...row, scope: normalizeScope(row.scope), expense_group: normalizeExpenseGroup(row.type, row.expense_group) }));
 }
 
-export async function addTransaction({ amount, category, type, scope, notes, date, created_at }) {
+export async function addTransaction({ amount, category, type, scope, expense_group, notes, date, created_at }) {
   return insertRow('transactions', {
     amount,
     category,
     type,
     scope: normalizeScope(scope),
+    expense_group: normalizeExpenseGroup(type, expense_group),
     notes,
     date,
     created_at,
@@ -391,6 +400,7 @@ export async function completeExpectedMoney(id, { date, scope } = {}) {
       amount: item.amount,
       category: getTransactionCategory('income', normalizedScope),
       type: 'income',
+      expense_group: null,
       scope: normalizedScope,
       notes: buildCompletionNotes(item.source, item.notes),
       date: date || item.expected_date,
@@ -431,6 +441,7 @@ export async function completePayable(id, { date, scope } = {}) {
       amount: item.amount,
       category: getTransactionCategory('expense', normalizedScope),
       type: 'expense',
+      expense_group: 'usual',
       scope: normalizedScope,
       notes: buildCompletionNotes(item.source, item.notes),
       date: date || item.pay_date,

@@ -72,6 +72,9 @@ function getRows(db, tableName) {
 }
 
 function buildInsert(tableName, row) {
+  if (tableName === 'transactions') {
+    row = { ...row, expense_group: row.type === 'expense' ? row.expense_group ?? 'usual' : null };
+  }
   const columns = Object.keys(row);
   const values = columns.map((column) => sqlValue(row[column]));
   return `INSERT INTO ${sqlIdentifier(tableName)} (${columns.map(sqlIdentifier).join(', ')}) VALUES (${values.join(', ')});`;

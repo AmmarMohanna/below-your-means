@@ -46,7 +46,7 @@ function releaseCapture(session) {
 }
 
 function blankDraft(context) {
-  return { type: "", amount: "", currency: "USD", description: "", scope: context.scope, date: context.selectedDate };
+  return { type: "", amount: "", currency: "USD", description: "", scope: context.scope, expense_group: context.expenseGroup, date: context.selectedDate };
 }
 
 function formatReviewDate(date) {
@@ -72,7 +72,7 @@ function trapDialogFocus(event) {
 }
 
 /** A voice draft never shares state with the manual form or writes until confirm. */
-export default function VoiceEntry({ selectedDate, scope, disabled = false, onSaved, onCheckEntries }) {
+export default function VoiceEntry({ selectedDate, scope, expenseGroup = "usual", disabled = false, onSaved, onCheckEntries }) {
   const [phase, setPhase] = useState("idle");
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
@@ -214,7 +214,7 @@ export default function VoiceEntry({ selectedDate, scope, disabled = false, onSa
       const result = await requestJson(session, "/api/transactions/parse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transcript: text, ...session.context }),
+        body: JSON.stringify({ transcript: text, selectedDate: session.context.selectedDate, scope: session.context.scope }),
       });
       if (!isCurrent(session)) return;
       if (revision !== revisionRef.current) {
@@ -233,7 +233,10 @@ export default function VoiceEntry({ selectedDate, scope, disabled = false, onSa
         nextDraft.scope = extracted.scope ?? "";
         nextDraft.date = extracted.date ?? "";
       }
-      setDraft(nextDraft);
+      setDraft((previous) => ({
+        ...nextDraft,
+        expense_group: replacing ? (previous?.expense_group ?? nextDraft.expense_group) : nextDraft.expense_group,
+      }));
       setUnsupported(result.status === "unsupported");
       setClarification(result.clarification_question || (result.status === "unsupported" ? "Record one transaction at a time, or use the manual form." : ""));
       setReviewStatus("");
@@ -320,7 +323,7 @@ export default function VoiceEntry({ selectedDate, scope, disabled = false, onSa
     setElapsed(0);
     setPhase("requesting");
     revisionRef.current = 0;
-    const session = { id: ++generationRef.current, context: { selectedDate, scope }, captureActive: true, chunks: [], bytes: 0, soundChecks: 0, heardAudio: false };
+    const session = { id: ++generationRef.current, context: { selectedDate, scope, expenseGroup }, captureActive: true, chunks: [], bytes: 0, soundChecks: 0, heardAudio: false };
     sessionRef.current = session;
     session.permissionTimer = setTimeout(() => {
       if (!isCurrent(session)) return;
@@ -486,13 +489,30 @@ export default function VoiceEntry({ selectedDate, scope, disabled = false, onSa
         {draft && <div className={styles.fields}>
           <div className={styles.field}>
             <span className={styles.fieldLabel}>Entry type</span>
-            <div className={entryStyles.segmented} role="group" aria-label="Entry type" aria-describedby={fieldErrors.type ? "voice-type-error" : undefined}>
+            <div className={`${entryStyles.segmented} ${styles.choices}`} role="group" aria-label="Entry type" aria-describedby={fieldErrors.type ? "voice-type-error" : undefined}>
               {["expense", "income"].map((value) => <button key={value} type="button" aria-pressed={draft.type === value} disabled={fieldsLocked}
                 className={`${entryStyles.segment} ${draft.type === value ? entryStyles.segmentActive : ""}`}
                 onClick={() => updateField("type", value)}>{value === "expense" ? "Expense" : "Income"}</button>)}
             </div>
             {fieldErrors.type && <p id="voice-type-error" className={styles.fieldError}>{fieldErrors.type}</p>}
           </div>
+          <div className={styles.field}>
+            <span className={styles.fieldLabel}>Entry scope</span>
+            <div className={`${entryStyles.segmented} ${styles.choices}`} role="group" aria-label="Entry scope" aria-describedby={fieldErrors.scope ? "voice-scope-error" : undefined}>
+              {["personal", "business"].map((value) => <button key={value} type="button" aria-pressed={draft.scope === value} disabled={fieldsLocked}
+                className={`${entryStyles.segment} ${draft.scope === value ? entryStyles.segmentActive : ""}`}
+                onClick={() => updateField("scope", value)}>{value === "personal" ? "Personal" : "Business"}</button>)}
+            </div>
+            {fieldErrors.scope && <p id="voice-scope-error" className={styles.fieldError}>{fieldErrors.scope}</p>}
+          </div>
+          {draft.type === "expense" && <div className={styles.field}>
+            <div className={`${entryStyles.segmented} ${styles.choices}`} role="group" aria-label="Expense group" aria-describedby={fieldErrors.expense_group ? "voice-expense-group-error" : undefined}>
+              {["usual", "luxury", "charity"].map((value) => <button key={value} type="button" aria-pressed={draft.expense_group === value} disabled={fieldsLocked}
+                className={`${entryStyles.segment} ${draft.expense_group === value ? entryStyles.segmentActive : ""}`}
+                onClick={() => updateField("expense_group", value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}
+            </div>
+            {fieldErrors.expense_group && <p id="voice-expense-group-error" className={styles.fieldError}>{fieldErrors.expense_group}</p>}
+          </div>}
           <div className={styles.field}>
             <label className={`${entryStyles.amountInputWrap} ${styles.amount}`}>
               <span className={entryStyles.currency}>$</span>
@@ -512,26 +532,15 @@ export default function VoiceEntry({ selectedDate, scope, disabled = false, onSa
               onChange={(event) => updateField("description", capitalizeDescription(event.target.value))} />
             {fieldErrors.description && <span id="voice-description-error" className={styles.fieldError}>{fieldErrors.description}</span>}
           </label>
-          <div className={styles.options}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Scope</span>
-              <select aria-label="Entry scope" className={`${entryStyles.scopeInput} ${styles.scope}`} value={draft.scope} disabled={fieldsLocked}
-                aria-invalid={Boolean(fieldErrors.scope)} aria-describedby={fieldErrors.scope ? "voice-scope-error" : undefined}
-                onChange={(event) => updateField("scope", event.target.value)}>
-                <option value="" disabled>Choose scope</option><option value="personal">Personal</option><option value="business">Business</option>
-              </select>
-              {fieldErrors.scope && <span id="voice-scope-error" className={styles.fieldError}>{fieldErrors.scope}</span>}
+          <div className={styles.field}>
+            <span className={styles.fieldLabel}>Date</span>
+            <label className={`${entryStyles.dateInputWrap} ${styles.date}`}>
+              <span>{formatReviewDate(draft.date)}</span>
+              <input aria-label="Entry date" type="date" className={entryStyles.dateInput} value={draft.date} max={getTodayBeirut()} required disabled={fieldsLocked}
+                aria-invalid={Boolean(fieldErrors.date)} aria-describedby={fieldErrors.date ? "voice-date-error" : undefined}
+                onChange={(event) => updateField("date", event.target.value)} />
             </label>
-            <div className={styles.field}>
-              <span className={styles.fieldLabel}>Date</span>
-              <label className={`${entryStyles.dateInputWrap} ${styles.date}`}>
-                <span>{formatReviewDate(draft.date)}</span>
-                <input aria-label="Entry date" type="date" className={entryStyles.dateInput} value={draft.date} max={getTodayBeirut()} required disabled={fieldsLocked}
-                  aria-invalid={Boolean(fieldErrors.date)} aria-describedby={fieldErrors.date ? "voice-date-error" : undefined}
-                  onChange={(event) => updateField("date", event.target.value)} />
-              </label>
-              {fieldErrors.date && <p id="voice-date-error" className={styles.fieldError}>{fieldErrors.date}</p>}
-            </div>
+            {fieldErrors.date && <p id="voice-date-error" className={styles.fieldError}>{fieldErrors.date}</p>}
           </div>
         </div>}
         <details className={styles.transcript}>

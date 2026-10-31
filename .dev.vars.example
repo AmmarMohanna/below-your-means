@@ -8,3 +8,10 @@ OPENAI_API_KEY=
 # Optional server model overrides (defaults also configured in wrangler.jsonc)
 OPENAI_TRANSCRIBE_MODEL=gpt-4o-mini-transcribe
 OPENAI_PARSE_MODEL=gpt-5.4-mini
+
+# Optional Web Push. Use a separate key pair for each deployment.
+# Generate once with: node scripts/generate-push-keys.mjs /absolute/private/output.json
+# Keep the private key on the server. Never prefix it with NEXT_PUBLIC_.
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_SUBJECT=mailto:mohannaammar@gmail.com

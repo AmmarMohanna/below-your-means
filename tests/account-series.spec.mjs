@@ -76,6 +76,31 @@ const advanced = (page) => page.locator('details').filter({ has: page.locator('s
 const addButton = (page) => page.getByRole('button', { name: 'Add item', exact: true });
 
 for (const config of configurations) {
+  test(`${config.tab}: Edit brings the form to the top and focuses the source field`, async ({ page }) => {
+    const items = Array.from({ length: 24 }, (_, index) => ({
+      id: index + 1, source: `Entry ${index + 1}`, amount: 50, [config.dateField]: today, notes: '',
+    }));
+    const state = await setupAccounts(page, { items: { [config.table]: items } });
+    await page.getByRole('button', { name: config.tab, exact: true }).click();
+    const source = page.getByRole('textbox', { name: config.sourcePlaceholder, exact: true });
+
+    for (const entry of ['Entry 24', 'Entry 23']) {
+      const row = page.locator('article').filter({ has: page.getByText(entry, { exact: true }) });
+      await row.scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
+      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(source).toBeFocused();
+      await expect(source).toHaveValue(entry);
+      await expect.poll(async () => (await source.boundingBox())?.y).toBeLessThan(80);
+      await expect(source).toBeInViewport();
+    }
+
+    await page.keyboard.press('End');
+    await page.keyboard.type(' revised');
+    await expect(source).toHaveValue('Entry 23 revised');
+    expect(state.writes).toHaveLength(0);
+  });
+
   test(`${config.tab}: Advanced starts collapsed and a normal add makes one unchanged item`, async ({ page }) => {
     const state = await setupAccounts(page);
     await openAdd(page, config);
@@ -375,7 +400,7 @@ test('Money navigation returns from every area and still allows other page links
 
   await page.route('**/api/transactions', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/reminders', (route) => route.fulfill({ json: [] }));
-  await navigation.getByRole('link', { name: 'Today', exact: true }).click();
+  await navigation.getByRole('link', { name: 'Entries', exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('button', { name: 'Add entry', exact: true })).toBeVisible();
   await money.click();

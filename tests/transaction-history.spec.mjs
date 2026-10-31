@@ -53,13 +53,13 @@ async function setup(page, { entries = transactions, path = '/dashboard' } = {})
     return route.fulfill({ status: 501, json: { error: 'Unexpected mocked request' } });
   });
   await page.goto(path);
-  await expect(page.getByRole('heading', { name: path === '/accounts' ? 'Money' : 'Today', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: path === '/accounts' ? 'Money' : 'Entries', exact: true })).toBeVisible();
   return state;
 }
 
 const historyButton = (page) => page.getByRole('button', { name: 'History', exact: true });
 const dayButton = (page) => page.getByRole('button', { name: 'Day', exact: true });
-const datePicker = (page) => page.getByLabel('Show entries for date', { exact: true });
+const datePicker = (page) => page.getByLabel('Selected date', { exact: true });
 const rows = (page) => page.locator('article');
 
 async function expectNoOverflow(page) {
@@ -80,7 +80,7 @@ test('History groups earlier income and expenses without visiting empty days', a
   await expect(page.getByText('Paid $35.50', { exact: true })).toBeVisible();
   await expect(page.getByText('No entries for this day.', { exact: true })).toHaveCount(0);
   await expect(rows(page)).toHaveCount(8);
-  await expect(page.getByLabel('Entry date', { exact: true })).toHaveValue(today);
+  await expect(datePicker(page)).toHaveValue(today);
   await expectNoOverflow(page);
   await page.screenshot({ path: testInfo.outputPath('transaction-history.png'), fullPage: true });
   expect(state.writes).toHaveLength(0);
@@ -99,12 +99,12 @@ test('History loads older days and filters directly to a selected month', async 
   await page.getByLabel('History month', { exact: true }).selectOption('2025-01');
   await expect(rows(page)).toHaveCount(3);
   await expect(page.locator('span').filter({ hasText: /^January 2025$/ })).toBeVisible();
-  await expect(page.getByText('Month in', { exact: true }).locator('..').locator('strong')).toHaveText('$20');
-  await expect(page.getByText('Month out', { exact: true }).locator('..').locator('strong')).toHaveText('$62');
+  await expect(page.getByRole('group', { name: 'Monthly totals', exact: true }).getByText('Income', { exact: true }).locator('..').locator('strong')).toHaveText('$20');
+  await expect(page.getByRole('group', { name: 'Monthly totals', exact: true }).getByText('Expenses', { exact: true }).locator('..').locator('strong')).toHaveText('$62');
   await expect(page.getByText('March groceries', { exact: true })).toHaveCount(0);
   await expect(page.getByText('January refund', { exact: true })).toBeVisible();
   await expect(earlierButton).toHaveCount(0);
-  await expect(page.getByLabel('Entry date', { exact: true })).toHaveValue(today);
+  await expect(datePicker(page)).toHaveValue(today);
   await page.getByLabel('History month', { exact: true }).selectOption('');
   await expect(rows(page)).toHaveCount(8);
   await expect(earlierButton).toBeVisible();
@@ -112,14 +112,15 @@ test('History loads older days and filters directly to a selected month', async 
   expect(state.unexpected).toHaveLength(0);
 });
 
-test('Day controls jump to a date, move by one day, and return to Today', async ({ page }, testInfo) => {
+test('one shared date controls entries, navigation, and the return from History', async ({ page }, testInfo) => {
   const state = await setup(page);
+  await expect(page.getByRole('group', { name: 'Selected day', exact: true })).toBeVisible();
+  await expect(page.locator('input[type="date"]')).toHaveCount(1);
   await expect(datePicker(page)).toBeVisible();
   await expect(datePicker(page)).toHaveValue(today);
   await expect(page.getByRole('button', { name: 'Next day', exact: true })).toBeDisabled();
   await datePicker(page).fill('2025-03-15');
   await expect(rows(page)).toHaveCount(2);
-  await expect(page.getByLabel('Entry date', { exact: true })).toHaveValue('2025-03-15');
   await expect(page.getByText('Received $900.25', { exact: true })).toBeVisible();
   await expect(page.getByText('Paid $35.50', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Previous day', exact: true }).click();
@@ -134,12 +135,18 @@ test('Day controls jump to a date, move by one day, and return to Today', async 
   await historyButton(page).click();
   await expectNoOverflow(page);
   await page.getByLabel('History month', { exact: true }).selectOption('2025-01');
-  await dayButton(page).click();
-  await expect(datePicker(page)).toHaveValue('2025-03-15');
-  await expect(rows(page)).toHaveCount(2);
+  await expect(page.locator('input[type="date"]')).toHaveCount(1);
+  await datePicker(page).fill('2025-03-03');
+  await expect(dayButton(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(historyButton(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByLabel('History month', { exact: true })).toHaveCount(0);
+  await expect(datePicker(page)).toHaveValue('2025-03-03');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.getByText('March train', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Today', exact: true }).click();
   await expect(datePicker(page)).toHaveValue(today);
   await expect(rows(page)).toHaveCount(1);
+  await expect(page.getByText('Today coffee', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next day', exact: true })).toBeDisabled();
   expect(state.writes).toHaveLength(0);
 });
@@ -166,13 +173,17 @@ test('changing the day clears selected entries before another delete is possible
   expect(state.writes).toHaveLength(0);
 });
 
-test('a future date cannot change the active day or the entry date', async ({ page }) => {
+test('a future date cannot change the selected day or leave History', async ({ page }) => {
   const state = await setup(page);
   await expect(datePicker(page)).toHaveAttribute('max', today);
   await datePicker(page).fill('2099-01-01');
   await expect(datePicker(page)).toHaveValue(today);
-  await expect(page.getByLabel('Entry date', { exact: true })).toHaveValue(today);
   await expect(page.getByText('Today coffee', { exact: true })).toBeVisible();
+  await historyButton(page).click();
+  await datePicker(page).fill('2099-01-01');
+  await expect(datePicker(page)).toHaveValue(today);
+  await expect(historyButton(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows(page)).toHaveCount(8);
   expect(state.writes).toHaveLength(0);
 });
 

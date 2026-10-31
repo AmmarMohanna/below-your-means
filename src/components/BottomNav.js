@@ -7,7 +7,7 @@ import AppIcon from "./AppIcon";
 import styles from "./bottom-nav.module.css";
 
 const navItems = [
-  { key: "dashboard", label: "Today", icon: "today", href: "/dashboard" },
+  { key: "dashboard", label: "Entries", icon: "entries", href: "/dashboard" },
   { key: "accounts", label: "Money", icon: "money", href: "/accounts" },
   { key: "lifestyle", label: "Life", icon: "life", href: "/lifestyle" },
   { key: "analytics", label: "Dashboard", icon: "analytics", href: "/analytics" },

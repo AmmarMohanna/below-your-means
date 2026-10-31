@@ -1,6 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import PushRegistrationSync from "./PushRegistrationSync";
+import { MoneyVisibilityProvider } from "./MoneyVisibility";
 
 export default function AppChrome({ children }) {
   const pathname = usePathname();
@@ -9,5 +11,8 @@ export default function AppChrome({ children }) {
       : pathname?.startsWith("/analytics") ? "analytics"
         : pathname?.startsWith("/settings") ? "settings" : "today";
 
-  return <div className="appChrome" data-page={page}>{children}</div>;
+  return <MoneyVisibilityProvider><div className="appChrome" data-page={page}>
+    <PushRegistrationSync active={Boolean(pathname) && page !== "login" && page !== "settings"} />
+    {children}
+  </div></MoneyVisibilityProvider>;
 }

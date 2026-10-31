@@ -28,6 +28,18 @@ if (!fs.existsSync(excelPath)) {
   process.exit(1);
 }
 
+// Validate the new field before replacing an existing database.
+console.log(`📖 Reading Excel file: ${excelPath}`);
+const workbook = XLSX.readFile(excelPath);
+const transactions = getSheetData('Transactions');
+for (const item of transactions) {
+  const group = item['Expense group'] ?? '';
+  if ((item.Type || 'expense') === 'expense' && group !== '' && !['usual', 'luxury', 'charity'].includes(group)) {
+    console.error('Expense group must be usual, luxury, or charity.');
+    process.exit(1);
+  }
+}
+
 // Database path
 const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'belowyourmeans.db');
 
@@ -58,6 +70,7 @@ db.exec(`
     category TEXT NOT NULL,
     type TEXT NOT NULL CHECK(type IN ('income', 'expense')),
     scope TEXT NOT NULL DEFAULT 'personal' CHECK(scope IN ('personal', 'business')),
+    expense_group TEXT DEFAULT NULL CHECK(expense_group IS NULL OR expense_group IN ('usual', 'luxury', 'charity')),
     notes TEXT,
     date TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -207,10 +220,6 @@ if (!longTermSavingsColumns.some((column) => column.name === 'cash_savings_amoun
   `);
 }
 
-// Read Excel file
-console.log(`📖 Reading Excel file: ${excelPath}`);
-const workbook = XLSX.readFile(excelPath);
-
 // Helper to get sheet data as array of objects
 function getSheetData(sheetName) {
   if (!workbook.SheetNames.includes(sheetName)) {
@@ -232,12 +241,11 @@ function getSheetData(sheetName) {
 }
 
 // Import Transactions
-const transactions = getSheetData('Transactions');
 if (transactions.length > 0) {
   console.log(`💳 Importing ${transactions.length} transactions...`);
   const insertTx = db.prepare(`
-    INSERT INTO transactions (date, category, type, scope, amount, notes)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO transactions (date, category, type, scope, expense_group, amount, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   for (const t of transactions) {
     try {
@@ -249,6 +257,7 @@ if (transactions.length > 0) {
         t['Category'] || 'Other',
         type,
         t['Scope'] === 'business' ? 'business' : 'personal',
+        type === 'expense' ? t['Expense group'] || 'usual' : null,
         amount,
         t['Notes'] || null
       );
