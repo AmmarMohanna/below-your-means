@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { isAuthenticated } from '@/lib/auth';
+import { entryFeed, feedParams } from '@/lib/entry-feed';
 import { createTransactionPost } from '@/lib/transaction-post';
 import {
+  getDb,
   getAllTransactions,
   addTransaction,
   getTransactionsByDateRange,
@@ -15,6 +17,11 @@ export async function GET(request) {
 
   try {
     const { searchParams } = new URL(request.url);
+    if (searchParams.has('view')) {
+      const params = feedParams(searchParams);
+      if (!params) return NextResponse.json({ error: 'Invalid entry range.' }, { status: 400 });
+      return NextResponse.json(await entryFeed(getDb(), params), { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
 

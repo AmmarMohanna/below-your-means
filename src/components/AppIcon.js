@@ -1,21 +1,38 @@
-export default function AppIcon({ name, size = 22, ...props }) {
+export default function AppIcon({ name, size = 22, strokeWidth = 1.7, ...props }) {
   const paths = {
     eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="m3 3 18 18M10.6 5.1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.9M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a12 12 0 0 0 5.9-1.9M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
     today: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>,
-    entries: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6m-6 4h6m-6 4h4" /></>,
-    money: <><path d="M20 8V5a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v11H6a3 3 0 0 1-3-3V6" /><path d="M20 12h-5v5h5" /><circle cx="16.5" cy="14.5" r=".5" /></>,
+    entries: <><path d="M4 6.5h16M4 12h16M4 17.5h9" /><circle cx="18" cy="17.5" r="2.2" /></>,
+    money: <><rect x="3" y="6" width="18" height="13" rx="3" /><path d="M3 10h18" /><path d="M16 14.5h2" /><path d="M6 6V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1" /></>,
     life: <path d="M20.5 13.5A8.5 8.5 0 0 1 10.5 3a8.5 8.5 0 1 0 10 10.5Z" />,
-    analytics: <><path d="M4 3v17h17M8 15l4-5 4 2 5-7" /><path d="M17 5h4v4" /></>,
+    analytics: <><path d="M4 20V10m5.3 10V4m5.4 16v-7M20 20v-4" /></>,
     chevron: <path d="m9 5 7 7-7 7" />,
-    incoming: <><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" /></>,
-    outgoing: <><path d="M12 15V3m-5 5 5-5 5 5M4 17v4h16v-4" /></>,
+    incoming: <><path d="M17 7 7 17m0-8v8h8" /></>,
+    outgoing: <><path d="M7 17 17 7m0 8V7H9" /></>,
     repeat: <><path d="m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3" /></>,
     savings: <><path d="m3 9 9-6 9 6H3Zm2 3v6m7-6v6m7-6v6M3 21h18" /></>,
     projects: <><path d="M5 21V3m0 1h14l-3 5 3 5H5" /></>,
     trash: <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></>,
     settings: <><path d="m9.5 3-.7 2.2-2 .9-2.2-.5-2 3.5 1.5 1.7v2.4l-1.5 1.7 2 3.5 2.2-.5 2 .9.7 2.2h5l.7-2.2 2-.9 2.2.5 2-3.5-1.5-1.7v-2.4l1.5-1.7-2-3.5-2.2.5-2-.9-.7-2.2Z" /><circle cx="12" cy="12" r="3" /></>,
+    plus: <path d="M12 5v14M5 12h14" />,
+    minus: <path d="M5 12h14" />,
+    check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+    calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3v4m8-4v4" /></>,
+    bell: <><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
+    clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+    pencil: <><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></>,
+    close: <path d="M6 6l12 12M18 6 6 18" />,
+    download: <><path d="M12 4v11m-5-5 5 5 5-5M4 20h16" /></>,
+    upload: <><path d="M12 15V4M7 9l5-5 5 5M4 20h16" /></>,
+    logout: <><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10" /></>,
+    history: <><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" /><path d="M3 4v4h4M12 8v4l3 2" /></>,
+    flame: <path d="M12 21c4 0 7-2.8 7-6.8 0-4.5-4.3-6.3-4.3-11.2-3 1.6-4.2 4.6-4 7-1.3-.6-2.2-1.9-2.4-3.2C6.4 8.6 5 10.8 5 14.2 5 18.2 8 21 12 21Z" />,
+    sparkle: <path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7Z" />,
+    lock: <><rect x="4.5" y="10.5" width="15" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></>,
+    pause: <path d="M9 6v12m6-12v12" />,
+    play: <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />,
   };
 
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...props}>{paths[name] || paths.today}</svg>;
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...props}>{paths[name] || paths.today}</svg>;
 }

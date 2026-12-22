@@ -9,10 +9,10 @@ const sourcePath =
 const outputPath = process.argv[3] || path.join(process.cwd(), 'data', 'd1-import.sql');
 
 const orderedTables = [
+  'current_money',
   'transactions',
   'categories',
   'budgets',
-  'current_money',
   'projects',
   'expected_money',
   'savings_plan_items',

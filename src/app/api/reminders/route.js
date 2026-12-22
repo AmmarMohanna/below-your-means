@@ -5,6 +5,7 @@ import {
   addReminder,
   updateReminder,
   markReminderDone,
+  snoozeReminder,
   pauseReminder,
   resumeReminder,
   deleteReminder,
@@ -65,8 +66,16 @@ export async function PUT(request) {
 
     switch (action) {
       case "done":
-        await markReminderDone(id);
+      case "snooze": {
+        const { dueAt, minutes = 15 } = body;
+        if ((action === "snooze" && ![15, 30, 60].includes(minutes)) ||
+            ((action === "snooze" || dueAt != null) && (typeof dueAt !== "string" || !Number.isFinite(Date.parse(dueAt))))) {
+          return NextResponse.json({ error: "Invalid reminder time." }, { status: 400 });
+        }
+        const result = action === "done" ? await markReminderDone(id, dueAt) : await snoozeReminder(id, dueAt, minutes);
+        if (!result.changes) return NextResponse.json({ error: "This reminder changed." }, { status: 409 });
         break;
+      }
       case "pause":
         await pauseReminder(id);
         break;

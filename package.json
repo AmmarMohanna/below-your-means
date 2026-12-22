@@ -19,14 +19,7 @@
     "db:init": "npm run d1:migrate:local",
     "test": "node --test tests/*.test.mjs",
     "test:e2e": "playwright test",
-    "test:recurring": "node --experimental-vm-modules --test tests/recurring-payments.test.cjs",
-    "preview:karim": "opennextjs-cloudflare build --config wrangler.karim.jsonc && opennextjs-cloudflare preview --config wrangler.karim.jsonc",
-    "deploy:karim": "opennextjs-cloudflare build --config wrangler.karim.jsonc && opennextjs-cloudflare deploy --config wrangler.karim.jsonc",
-    "deploy:both": "opennextjs-cloudflare build --config wrangler.jsonc && opennextjs-cloudflare deploy --config wrangler.jsonc && opennextjs-cloudflare deploy --config wrangler.karim.jsonc",
-    "upload:karim": "opennextjs-cloudflare build --config wrangler.karim.jsonc && opennextjs-cloudflare upload --config wrangler.karim.jsonc",
-    "cf-typegen:karim": "wrangler types --config wrangler.karim.jsonc --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "d1:migrate:local:karim": "wrangler d1 migrations apply below-your-means-karim --local --config wrangler.karim.jsonc",
-    "d1:migrate:remote:karim": "wrangler d1 migrations apply below-your-means-karim --remote --config wrangler.karim.jsonc"
+    "test:recurring": "node --experimental-vm-modules --test tests/recurring-payments.test.cjs"
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "2.0.0",

@@ -6,78 +6,14 @@ import * as XLSX from "xlsx";
 
 import BottomNav from "@/components/BottomNav";
 import AppHeader from "@/components/AppHeader";
+import AppIcon from "@/components/AppIcon";
 import NotificationSettings from "@/components/NotificationSettings";
 import { disablePushOnLogout } from "@/lib/push-client";
 
+import HistoryDetails, { formatHistoryMeta, formatHistoryTitle } from "./HistoryDetails";
 import styles from "./settings.module.css";
 
-const historyLabels = {
-  transactions: "Entry",
-  current_money: "Current money",
-  expected_money: "Expected income",
-  payables: "Payable",
-  recurring: "Recurring payment",
-  projects: "Project",
-  long_term_savings: "Current savings",
-  savings_plan: "Savings goal",
-  savings_plan_items: "Savings plan amount",
-  metals: "Metal holdings",
-  prayers: "Prayer and fasting counters",
-  gym_payments: "Training payment",
-  gym_sessions: "Training day",
-  reminders: "Reminder",
-};
-
-function formatHistoryTitle(entry) {
-  const record = entry.after || entry.before || {};
-
-  if (entry.table_name === "transactions") {
-    return record.notes || record.category || "Entry";
-  }
-
-  if (entry.table_name === "current_money") {
-    return record.location || "Current money";
-  }
-
-  if (entry.table_name === "expected_money" || entry.table_name === "payables") {
-    return record.source || "Scheduled item";
-  }
-
-  if (entry.table_name === "recurring") {
-    return record.target || "Recurring payment";
-  }
-
-  if (entry.table_name === "projects") {
-    return record.description || "Project";
-  }
-
-  if (entry.table_name === "long_term_savings") {
-    return "Current savings";
-  }
-
-  if (entry.table_name === "savings_plan") {
-    return "Savings goal";
-  }
-
-  if (entry.table_name === "savings_plan_items") {
-    return record.source || "Savings plan amount";
-  }
-
-  if (entry.table_name === "gym_payments" || entry.table_name === "gym_sessions") {
-    return record.notes || record.date || historyLabels[entry.table_name];
-  }
-
-  if (entry.table_name === "reminders") {
-    return record.title || "Reminder";
-  }
-
-  return historyLabels[entry.table_name] || entry.table_name.replaceAll("_", " ");
-}
-
-function formatHistoryMeta(entry) {
-  const action = { create: "Added", update: "Updated", delete: "Deleted" }[entry.action] || entry.action;
-  return `${action} • ${historyLabels[entry.table_name] || entry.table_name.replaceAll("_", " ")}`;
-}
+const HISTORY_PAGE_SIZE = 8;
 
 export default function Settings() {
   const router = useRouter();
@@ -87,7 +23,8 @@ export default function Settings() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [importMessage, setImportMessage] = useState("");
   const [history, setHistory] = useState([]);
-  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [loadingHistory, setLoadingHistory] = useState("recent");
+  const [hasOlderHistory, setHasOlderHistory] = useState(false);
   const [undoingId, setUndoingId] = useState(null);
   const [expandedHistoryIds, setExpandedHistoryIds] = useState([]);
   const [notificationBusy, setNotificationBusy] = useState(true);
@@ -95,19 +32,27 @@ export default function Settings() {
   const [logoutError, setLogoutError] = useState("");
   const [exportError, setExportError] = useState("");
   const [backupError, setBackupError] = useState("");
-  const [historyError, setHistoryError] = useState("");
-  const [undoError, setUndoError] = useState("");
+  const [historyError, setHistoryError] = useState(null);
+  const [undoError, setUndoError] = useState(null);
   const [importFailed, setImportFailed] = useState(false);
   const dataActionRef = useRef(false);
   const undoingRef = useRef(false);
+  const historyRequestRef = useRef(null);
   const fileInputRef = useRef(null);
   const dataBusy = exporting || downloadingBackup || importing;
 
-  const fetchHistory = useCallback(async () => {
-    setLoadingHistory(true);
-    setHistoryError("");
+  const fetchHistory = useCallback(async (before) => {
+    if (before && historyRequestRef.current) return;
+    historyRequestRef.current?.abort();
+    const request = new AbortController();
+    historyRequestRef.current = request;
+    setLoadingHistory(before ? "older" : "recent");
+    setHistoryError(null);
+
     try {
-      const response = await fetch("/api/history?limit=8");
+      const query = new URLSearchParams({ limit: String(HISTORY_PAGE_SIZE) });
+      if (before) query.set("before", String(before));
+      const response = await fetch(`/api/history?${query}`, { signal: request.signal });
       if (!response.ok) {
         if (response.status === 401) {
           router.push("/login");
@@ -116,17 +61,29 @@ export default function Settings() {
         throw new Error("Failed to fetch history");
       }
 
-      setHistory(await response.json());
+      const entries = await response.json();
+      if (request.signal.aborted) return;
+      if (!Array.isArray(entries)) throw new Error("Invalid history response");
+      setHistory((previous) => before ? [...previous, ...entries] : entries);
+      setHasOlderHistory(entries.length === HISTORY_PAGE_SIZE);
     } catch (error) {
+      if (request.signal.aborted) return;
       console.error("History error:", error);
-      setHistoryError("Could not load recent changes.");
+      setHistoryError({ before, message: before ? "Could not load older changes." : "Could not load recent changes." });
     } finally {
-      setLoadingHistory(false);
+      if (historyRequestRef.current === request) {
+        historyRequestRef.current = null;
+        setLoadingHistory(null);
+      }
     }
   }, [router]);
 
   useEffect(() => {
     fetchHistory();
+    return () => {
+      historyRequestRef.current?.abort();
+      historyRequestRef.current = null;
+    };
   }, [fetchHistory]);
 
   const toggleExpandedHistory = (id) => {
@@ -166,7 +123,7 @@ export default function Settings() {
       const workbook = XLSX.utils.book_new();
 
       const transactionsData = [
-        ["Date", "Category", "Type", "Scope", "Expense group", "Amount", "Notes"],
+        ["Date", "Category", "Type", "Scope", "Expense group", "Amount", "Notes", "Account ID"],
         ...transactions.map((transaction) => [
           transaction.date,
           transaction.category,
@@ -175,6 +132,7 @@ export default function Settings() {
           transaction.type === "expense" && transaction.scope !== "business" ? transaction.expense_group || "usual" : "",
           transaction.amount,
           transaction.notes || "",
+          transaction.account_id ?? "",
         ]),
       ];
       XLSX.utils.book_append_sheet(
@@ -187,8 +145,8 @@ export default function Settings() {
         XLSX.utils.book_append_sheet(
           workbook,
           XLSX.utils.aoa_to_sheet([
-            ["Location", "Amount", "Notes"],
-            ...accounts.currentMoney.map((item) => [item.location, item.amount, item.notes || ""]),
+            ["Location", "Amount", "Notes", "Account ID"],
+            ...accounts.currentMoney.map((item) => [item.location, item.amount, item.notes || "", item.id]),
           ]),
           "Current Money"
         );
@@ -214,12 +172,15 @@ export default function Settings() {
         XLSX.utils.book_append_sheet(
           workbook,
           XLSX.utils.aoa_to_sheet([
-            ["Source", "Expected Date", "Amount", "Notes"],
+            ["Source", "Expected Date", "Amount", "Notes", "Series ID", "Repeat Frequency", "Expected ID"],
             ...accounts.expectedMoney.map((item) => [
               item.source,
               item.expected_date,
               item.amount,
               item.notes || "",
+              item.series_id ?? "",
+              item.series_frequency ?? "",
+              item.id == null ? "" : String(item.id),
             ]),
           ]),
           "Expected Money"
@@ -230,8 +191,11 @@ export default function Settings() {
         XLSX.utils.book_append_sheet(
           workbook,
           XLSX.utils.aoa_to_sheet([
-            ["Pay To", "Due Date", "Amount", "Notes"],
-            ...accounts.payables.map((item) => [item.source, item.pay_date, item.amount, item.notes || ""]),
+            ["Pay To", "Due Date", "Amount", "Notes", "Expense group", "Scope", "Series ID", "Repeat Frequency"],
+            ...accounts.payables.map((item) => [
+              item.source, item.pay_date, item.amount, item.notes || "", item.expense_group ?? "usual",
+              item.scope ?? "personal", item.series_id ?? "", item.series_frequency ?? "",
+            ]),
           ]),
           "Payables"
         );
@@ -302,16 +266,29 @@ export default function Settings() {
         );
       }
 
+      const cashSavingsLocations = metals.longTermSavings?.cash_savings_locations;
+      if (cashSavingsLocations?.length) {
+        XLSX.utils.book_append_sheet(
+          workbook,
+          XLSX.utils.aoa_to_sheet([
+            ["Location", "Amount"],
+            ...cashSavingsLocations.map(({ location, amount }) => [location, amount]),
+          ]),
+          "Cash Savings Locations"
+        );
+      }
+
       if (savingsPlan.items?.length > 0) {
         XLSX.utils.book_append_sheet(
           workbook,
           XLSX.utils.aoa_to_sheet([
-            ["Source", "Planned Date", "Amount", "Notes"],
+            ["Source", "Planned Date", "Amount", "Notes", "Expected ID"],
             ...savingsPlan.items.map((item) => [
               item.source,
               item.planned_date || "",
               item.amount,
               item.notes || "",
+              item.expected_money_id == null ? "" : String(item.expected_money_id),
             ]),
           ]),
           "Saving Plan"
@@ -480,9 +457,9 @@ export default function Settings() {
   };
 
   const handleUndo = async (auditId) => {
-    if (undoingRef.current || dataActionRef.current) return;
+    if (undoingRef.current || dataActionRef.current || historyRequestRef.current) return;
     undoingRef.current = true;
-    setUndoError("");
+    setUndoError(null);
     setUndoingId(auditId);
 
     try {
@@ -492,14 +469,22 @@ export default function Settings() {
         body: JSON.stringify({ auditId }),
       });
 
+      if (response.status === 409) {
+        const result = await response.json().catch(() => null);
+        setUndoError({ message: result?.error || "Could not undo this change.", uncertain: false });
+        return;
+      }
+
       if (!response.ok) {
         throw new Error("Failed to undo change");
       }
 
-      await fetchHistory();
+      const result = await response.json();
+      if (result.success !== true) throw new Error("Undo was not confirmed");
+      setHistory((previous) => previous.map((entry) => entry.id === auditId ? { ...entry, undone: true } : entry));
     } catch (error) {
       console.error("Undo error:", error);
-      setUndoError("Could not confirm the undo. Reload recent changes before trying again.");
+      setUndoError({ message: "Could not confirm the undo. Reload recent changes before trying again.", uncertain: true });
     } finally {
       setUndoingId(null);
       undoingRef.current = false;
@@ -517,6 +502,7 @@ export default function Settings() {
         <h2 className={styles.groupTitle}>Data</h2>
         <div className={styles.card}>
           <div className={styles.cardHeader}>
+            <span className={styles.cardIcon} aria-hidden="true"><AppIcon name="download" size={19} /></span>
             <h2 className={styles.cardTitle}>Excel export</h2>
             <button
               type="button"
@@ -532,6 +518,7 @@ export default function Settings() {
 
         <div className={styles.card}>
           <div className={styles.cardHeader}>
+            <span className={styles.cardIcon} aria-hidden="true"><AppIcon name="lock" size={19} /></span>
             <h2 className={styles.cardTitle}>Data backup</h2>
             <button
               type="button"
@@ -546,7 +533,7 @@ export default function Settings() {
         </div>
 
         <details className={styles.card}>
-          <summary className={styles.disclosure}>Restore from Excel</summary>
+          <summary className={styles.disclosure}><span className={styles.cardIcon} aria-hidden="true"><AppIcon name="upload" size={19} /></span><span className={styles.disclosureText}>Restore from Excel</span></summary>
           <div className={styles.disclosureContent}>
           <label className={styles.uploadField}>
             <input
@@ -577,69 +564,77 @@ export default function Settings() {
 
         <h2 className={styles.groupTitle}>History</h2>
         <details className={styles.card}>
-          <summary className={styles.disclosure}>Recent changes</summary>
+          <summary className={styles.disclosure}><span className={styles.cardIcon} aria-hidden="true"><AppIcon name="history" size={19} /></span><span className={styles.disclosureText}>Recent changes</span></summary>
           <div className={styles.disclosureContent}>
-          {(historyError || undoError) && <div className={styles.historyError} role="alert">
-            <p>{historyError || undoError}</p>
-            <button type="button" className={styles.secondaryButton} disabled={loadingHistory || undoingId !== null} onClick={() => { setUndoError(""); fetchHistory(); }}>Reload recent changes</button>
-          </div>}
+            {(undoError || (historyError && !historyError.before)) && <div className={styles.historyError} role="alert">
+              <p>{undoError?.message || historyError.message}</p>
+              <button type="button" className={styles.secondaryButton} disabled={Boolean(loadingHistory) || undoingId !== null} onClick={() => { setUndoError(null); fetchHistory(); }}>Reload recent changes</button>
+            </div>}
 
-          <div className={styles.historyList}>
-            {loadingHistory ? (
-              <div className={styles.emptyState} role="status">Loading recent changes…</div>
-            ) : historyError ? null : history.length === 0 ? (
-              <div className={styles.emptyState}>No recent changes.</div>
-            ) : (
-              history.map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`${styles.historyRow} ${
-                    expandedHistoryIds.includes(entry.id) ? styles.historyRowExpanded : ""
-                  }`}
+            <div className={styles.historyList}>
+              {loadingHistory === "recent" ? (
+                <div className={styles.emptyState} role="status">Loading recent changes…</div>
+              ) : historyError && !historyError.before ? null : history.length === 0 ? (
+                <div className={styles.emptyState}>No recent changes.</div>
+              ) : (
+                history.map((entry) => {
+                  const expanded = expandedHistoryIds.includes(entry.id);
+                  return (
+                    <div key={entry.id} className={styles.historyRow}>
+                      <button
+                        type="button"
+                        className={styles.historyToggle}
+                        onClick={() => toggleExpandedHistory(entry.id)}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? `history-details-${entry.id}` : undefined}
+                      >
+                        <div className={styles.historyText}>
+                          <strong>{formatHistoryTitle(entry)}</strong>
+                          <span className={entry.series_count || entry.operation ? styles.historyGroupMeta : undefined}>
+                            {formatHistoryMeta(entry)} • {new Date(entry.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                        <span className={styles.historyReveal}>{expanded ? "Hide" : "Details"}</span>
+                      </button>
+                      {entry.undone || entry.undoable === false ? (
+                        <span className={styles.historyStatus}>{entry.undone ? "Undone" : "Undo unavailable"}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.secondaryButton}
+                          onClick={() => handleUndo(entry.id)}
+                          disabled={undoingId !== null || dataBusy || Boolean(loadingHistory) || Boolean(undoError?.uncertain)}
+                        >
+                          {undoingId === entry.id ? "Undoing…" : entry.series_count ? "Undo series" : "Undo"}
+                        </button>
+                      )}
+                      {expanded && <HistoryDetails entry={entry} />}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            {hasOlderHistory && loadingHistory !== "recent" && (!historyError || historyError.before) && (
+              <div className={styles.historyOlder}>
+                {historyError?.before && <p className={styles.actionError} role="alert">{historyError.message}</p>}
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  disabled={Boolean(loadingHistory) || undoingId !== null || dataBusy}
+                  onClick={() => fetchHistory(history.at(-1).id)}
                 >
-                  <button
-                    type="button"
-                    className={styles.historyToggle}
-                    onClick={() => toggleExpandedHistory(entry.id)}
-                    aria-expanded={expandedHistoryIds.includes(entry.id)}
-                  >
-                    <div className={styles.historyText}>
-                      <strong>{formatHistoryTitle(entry)}</strong>
-                      <span>
-                        {formatHistoryMeta(entry)} • {new Date(entry.created_at).toLocaleString()}
-                      </span>
-                    </div>
-                    <span className={styles.historyReveal}>
-                      {expandedHistoryIds.includes(entry.id) ? "Hide" : "Details"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.secondaryButton}
-                    onClick={() => handleUndo(entry.id)}
-                    disabled={undoingId !== null || dataBusy || Boolean(undoError)}
-                  >
-                    {undoingId === entry.id ? "Undoing…" : "Undo"}
-                  </button>
-                  {expandedHistoryIds.includes(entry.id) ? (
-                    <div className={styles.historyDetail}>
-                      <strong>{formatHistoryTitle(entry)}</strong>
-                      <span>
-                        {formatHistoryMeta(entry)} • {new Date(entry.created_at).toLocaleString()}
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-              ))
+                  {loadingHistory === "older" ? "Loading older changes…" : historyError?.before ? "Retry older changes" : "Show older changes"}
+                </button>
+              </div>
             )}
-          </div>
           </div>
         </details>
 
         <h2 className={styles.groupTitle}>Account</h2>
         <div className={styles.card}>
           <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>Log out</h2>
+            <span className={`${styles.cardIcon} ${styles.cardIconDanger}`} aria-hidden="true"><AppIcon name="logout" size={19} /></span>
+            <h2 className={styles.cardTitle}>Session</h2>
             <button type="button" className={styles.dangerButton} onClick={handleLogout} disabled={loggingOut || notificationBusy}>
               {loggingOut ? "Logging out…" : "Log out"}
             </button>

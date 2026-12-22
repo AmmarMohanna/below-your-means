@@ -1,6 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { getTodayBeirut, isValidDateOnly } from './date.js';
-import { insertAccountSeries } from './account-series.js';
+import { ACCOUNT_SERIES_SOURCE, UNDONE_ACCOUNT_SERIES_PREFIX, insertAccountSeries, undoAccountSeries } from './account-series.js';
+import { describeAuditOperation, runAuditOperation, undoAuditOperation } from './audit-operation.js';
 
 const orderedAccountConfig = {
   currentMoney: {
@@ -32,15 +33,6 @@ export function normalizeExpenseGroup(type, group, scope) {
   return group ?? 'usual';
 }
 
-function getTransactionCategory(type, scope) {
-  if (type === 'income') return 'Income';
-  return normalizeScope(scope) === 'business' ? 'Business' : 'Other';
-}
-
-function buildCompletionNotes(label, notes) {
-  return [label, notes].filter(Boolean).join(' • ');
-}
-
 export function getDb() {
   return getCloudflareContext().env.DB;
 }
@@ -55,7 +47,10 @@ function prepare(sql, params = []) {
 }
 
 export async function runSql(sql, params = []) {
-  const result = await prepare(sql, params).run();
+  return toWriteResult(await prepare(sql, params).run());
+}
+
+function toWriteResult(result) {
   return {
     changes: result.meta?.changes || 0,
     lastInsertRowid: result.meta?.last_row_id || 0,
@@ -81,11 +76,6 @@ function parseJsonColumn(value) {
   }
 }
 
-async function getTableColumns(tableName) {
-  const columns = await allSql(`PRAGMA table_info(${tableName})`);
-  return columns.map((column) => column.name);
-}
-
 async function getRowById(tableName, id) {
   return firstSql(`SELECT * FROM ${tableName} WHERE id = ?`, [id]);
 }
@@ -95,47 +85,22 @@ async function getCurrentTimestamp() {
   return row.now;
 }
 
-async function logAudit(tableName, action, beforeRow, afterRow, source = 'user') {
-  const entityId = afterRow?.id ?? beforeRow?.id ?? null;
-
-  await runSql(
-    `
-      INSERT INTO audit_log (table_name, entity_id, action, before_json, after_json, source)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `,
-    [
-      tableName,
-      entityId,
-      action,
-      beforeRow ? JSON.stringify(beforeRow) : null,
-      afterRow ? JSON.stringify(afterRow) : null,
-      source,
-    ]
-  );
-}
-
-async function insertRow(tableName, data, source = 'user') {
+async function insertRow(tableName, data) {
   const entries = Object.entries(data).filter(([, value]) => value !== undefined);
   const columns = entries.map(([column]) => column);
   const placeholders = columns.map(() => '?').join(', ');
   const values = entries.map(([, value]) => value);
 
-  const result = await runSql(
-    `INSERT INTO ${tableName} (${columns.join(', ')}) VALUES (${placeholders})`,
-    values
-  );
-
-  const afterRow = await getRowById(tableName, result.lastInsertRowid);
-  await logAudit(tableName, 'create', null, afterRow, source);
-  return result;
+  const [result] = await runAuditOperation(getDb(), {
+    table: tableName,
+    action: 'create',
+    mutations: [prepare(`INSERT INTO ${tableName} (${columns.join(', ')}) VALUES (${placeholders})`, values)],
+    after: [{ table: tableName, where: `record.id = (SELECT MAX(id) FROM ${tableName})` }],
+  });
+  return toWriteResult(result);
 }
 
-async function updateRow(tableName, id, data, source = 'user') {
-  const beforeRow = await getRowById(tableName, id);
-  if (!beforeRow) {
-    return { changes: 0 };
-  }
-
+async function updateRow(tableName, id, data) {
   const entries = Object.entries(data).filter(([, value]) => value !== undefined);
   if (entries.length === 0) {
     return { changes: 0 };
@@ -144,82 +109,37 @@ async function updateRow(tableName, id, data, source = 'user') {
   const setClause = entries.map(([column]) => `${column} = ?`).join(', ');
   const values = entries.map(([, value]) => value);
 
-  const result = await runSql(`UPDATE ${tableName} SET ${setClause} WHERE id = ?`, [
-    ...values,
-    id,
-  ]);
-
-  if (result.changes) {
-    const afterRow = await getRowById(tableName, id);
-    await logAudit(tableName, 'update', beforeRow, afterRow, source);
-  }
-
-  return result;
+  return recordUpdate(tableName, id, prepare(`UPDATE ${tableName} SET ${setClause} WHERE id = ?`, [...values, id]));
 }
 
-async function deleteRow(tableName, id, source = 'user') {
-  const beforeRow = await getRowById(tableName, id);
-  if (!beforeRow) {
-    return { changes: 0 };
-  }
-
-  const result = await runSql(`DELETE FROM ${tableName} WHERE id = ?`, [id]);
-  if (result.changes) {
-    await logAudit(tableName, 'delete', beforeRow, null, source);
-  }
-  return result;
+async function recordUpdate(tableName, id, mutation) {
+  const rows = [{ table: tableName, where: 'record.id = ?', params: [id] }];
+  const [result] = await runAuditOperation(getDb(), {
+    table: tableName,
+    action: 'update',
+    entityId: id,
+    before: rows,
+    mutations: [mutation],
+    after: rows,
+  });
+  return toWriteResult(result);
 }
 
-async function restoreRow(tableName, row, source = 'undo') {
-  if (tableName === 'transactions') {
-    row = { ...row, expense_group: normalizeExpenseGroup(row.type, row.expense_group, row.scope) };
-  }
-  const columns = (await getTableColumns(tableName)).filter((column) =>
-    Object.prototype.hasOwnProperty.call(row, column)
-  );
-  const placeholders = columns.map(() => '?').join(', ');
-  const values = columns.map((column) => row[column]);
-  const existingRow = row.id ? await getRowById(tableName, row.id) : null;
-
-  await runSql(
-    `INSERT OR REPLACE INTO ${tableName} (${columns.join(', ')}) VALUES (${placeholders})`,
-    values
-  );
-
-  const afterRow = row.id ? await getRowById(tableName, row.id) : row;
-  await logAudit(tableName, existingRow ? 'update' : 'create', existingRow, afterRow, source);
+async function deleteRow(tableName, id) {
+  const [result] = await runAuditOperation(getDb(), {
+    table: tableName,
+    action: 'delete',
+    entityId: id,
+    before: [{ table: tableName, where: 'record.id = ?', params: [id] }],
+    mutations: [prepare(`DELETE FROM ${tableName} WHERE id = ?`, [id])],
+  });
+  return toWriteResult(result);
 }
 
-async function updateSingletonRow(tableName, data, source = 'user') {
-  const beforeRow = await firstSql(`SELECT * FROM ${tableName} WHERE id = 1`);
-  const entries = Object.entries(data).filter(([, value]) => value !== undefined);
-  if (entries.length === 0) {
-    return { changes: 0 };
-  }
-
-  const setClause = entries.map(([column]) => `${column} = ?`).join(', ');
-  const values = entries.map(([, value]) => value);
-  const result = await runSql(`UPDATE ${tableName} SET ${setClause} WHERE id = 1`, values);
-
-  if (result.changes) {
-    const afterRow = await firstSql(`SELECT * FROM ${tableName} WHERE id = 1`);
-    await logAudit(tableName, 'update', beforeRow, afterRow, source);
-  }
-
-  return result;
-}
-
-function addDays(dateText, days) {
-  const [year, month, day] = dateText.split('-').map(Number);
-  const nextDate = new Date(Date.UTC(year, month - 1, day, 12));
-  nextDate.setUTCDate(nextDate.getUTCDate() + days);
-  return nextDate.toISOString().slice(0, 10);
-}
-
-async function addSeconds(dateTimeText, seconds) {
-  const modifier = `${seconds >= 0 ? '+' : ''}${seconds} seconds`;
-  const row = await firstSql('SELECT datetime(?, ?) AS value', [dateTimeText, modifier]);
-  return row.value;
+function idsInAuditBefore(table) {
+  return `SELECT json_extract(saved.value, '$.id')
+    FROM audit_log, json_each(audit_log.before_json, '$.${table}') AS saved
+    WHERE audit_log.source = ?`;
 }
 
 export async function getAllTransactions() {
@@ -241,29 +161,78 @@ export async function getTransactionsByDateRange(startDate, endDate) {
   return rows.map((row) => ({ ...row, scope: normalizeScope(row.scope), expense_group: normalizeExpenseGroup(row.type, row.expense_group, row.scope) }));
 }
 
-export async function addTransaction({ amount, category, type, scope, expense_group, notes, date, created_at }) {
-  return insertRow('transactions', {
-    amount,
-    category,
-    type,
-    scope: normalizeScope(scope),
-    expense_group: normalizeExpenseGroup(type, expense_group, scope),
-    notes,
-    date,
-    created_at,
+function balanceRows(accountId) {
+  return accountId == null ? [] : [{ table: 'current_money', where: 'record.id = ?', params: [accountId] }];
+}
+
+// Read the signed amount from the inserted row, including for scheduled payments.
+// changes() is the immediately preceding INSERT's row count inside the D1 batch.
+function applyBalance(accountId) {
+  if (accountId == null) return [];
+  return [prepare(`
+    UPDATE current_money SET amount = round(amount + (
+      SELECT CASE type WHEN 'expense' THEN -amount ELSE amount END
+      FROM transactions WHERE id = last_insert_rowid() AND account_id = ?
+    ), 2) WHERE id = ? AND changes() = 1
+  `, [accountId, accountId])];
+}
+
+async function recordEntry(operation) {
+  try {
+    const [result] = await runAuditOperation(getDb(), operation);
+    return result;
+  } catch (error) {
+    if (/foreign key constraint failed/i.test(error.message)) {
+      throw Object.assign(new Error('Payment account not found.'), { code: 'ACCOUNT_MISSING' });
+    }
+    throw error;
+  }
+}
+
+export async function addTransaction({ amount, category, type, scope, expense_group, notes, date, created_at, account_id = null }) {
+  const balances = balanceRows(account_id);
+  const result = await recordEntry({
+    operation: account_id == null ? 'change' : 'payment',
+    table: 'transactions', action: 'create', before: balances,
+    mutations: [
+      prepare(`INSERT INTO transactions (amount, category, type, scope, expense_group, notes, date, created_at, account_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)`,
+      [amount, category, type, normalizeScope(scope), normalizeExpenseGroup(type, expense_group, scope),
+        notes ?? null, date, created_at ?? null, account_id]),
+      ...applyBalance(account_id),
+    ],
+    after: [{ table: 'transactions', where: 'record.id = (SELECT MAX(id) FROM transactions)' }, ...balances],
   });
+  return toWriteResult(result);
 }
 
 export async function deleteTransaction(id) {
-  return deleteRow('transactions', id);
+  return bulkDeleteTransactions([id]);
 }
 
 export async function bulkDeleteTransactions(ids = []) {
-  const results = [];
-  for (const id of ids) {
-    results.push(await deleteRow('transactions', id));
-  }
-  return results;
+  if (!ids.length) return { changes: 0 };
+  const requestedIds = 'SELECT value FROM json_each(?)';
+  const params = [JSON.stringify(ids)];
+  const affected = `SELECT account_id FROM transactions WHERE id IN (${requestedIds}) AND account_id IS NOT NULL`;
+  const [, result] = await runAuditOperation(getDb(), {
+    operation: 'bulk_delete',
+    table: 'transactions',
+    action: 'delete',
+    before: [
+      { table: 'transactions', where: `record.id IN (${requestedIds})`, params },
+      { table: 'current_money', where: `record.id IN (${affected})`, params },
+    ],
+    mutations: [
+      prepare(`UPDATE current_money SET amount = round(amount + (
+        SELECT sum(CASE type WHEN 'expense' THEN amount ELSE -amount END)
+        FROM transactions WHERE id IN (${requestedIds}) AND account_id = current_money.id
+      ), 2) WHERE id IN (${affected})`, [...params, ...params]),
+      prepare(`DELETE FROM transactions WHERE id IN (${requestedIds})`, params),
+    ],
+    after: (claim) => [{ table: 'current_money', where: `record.id IN (${idsInAuditBefore('current_money')})`, params: [claim] }],
+  });
+  return toWriteResult(result);
 }
 
 export async function getAllCategories() {
@@ -287,7 +256,17 @@ export async function updateCurrentMoney(id, { location, amount, notes }) {
 }
 
 export async function deleteCurrentMoney(id) {
-  return deleteRow('current_money', id);
+  // ON DELETE SET NULL detaches history. Undo must restore the links too.
+  const [result] = await runAuditOperation(getDb(), {
+    operation: 'remove_account', table: 'current_money', action: 'delete', entityId: Number(id),
+    before: [
+      { table: 'current_money', where: 'record.id = ?', params: [id] },
+      { table: 'transactions', where: 'record.account_id = ?', params: [id] },
+    ],
+    mutations: [prepare('DELETE FROM current_money WHERE id = ?', [id])],
+    after: (claim) => [{ table: 'transactions', where: `record.id IN (${idsInAuditBefore('transactions')})`, params: [claim] }],
+  });
+  return toWriteResult(result);
 }
 
 export async function getAllExpectedMoney() {
@@ -300,6 +279,8 @@ export async function getAllExpectedMoney() {
         expected_money.amount,
         expected_money.notes,
         expected_money.created_at,
+        expected_money.series_id,
+        expected_money.series_frequency,
         COALESCE(savings_plan_items.amount, 0) AS planned_save_amount
       FROM expected_money
       LEFT JOIN savings_plan_items
@@ -309,57 +290,62 @@ export async function getAllExpectedMoney() {
   );
 }
 
-async function syncExpectedSavingsPlanItem(
-  expectedMoneyId,
-  { source, expected_date, planned_save_amount, notes }
-) {
-  const existingItem = await firstSql(
-    'SELECT * FROM savings_plan_items WHERE expected_money_id = ?',
-    [Number(expectedMoneyId)]
-  );
-  const plannedAmount = Number(planned_save_amount || 0);
+function expectedMoneySelectors(idSql, params = []) {
+  return [
+    { table: 'expected_money', where: `record.id = ${idSql}`, params },
+    { table: 'savings_plan_items', where: `record.expected_money_id = ${idSql}`, params },
+  ];
+}
 
-  if (plannedAmount <= 0) {
-    if (existingItem) {
-      await deleteRow('savings_plan_items', existingItem.id);
-    }
-    return;
-  }
-
-  const itemData = {
-    expected_money_id: Number(expectedMoneyId),
-    source: String(source || '').trim() || 'Expected income',
-    planned_date: expected_date || null,
-    amount: plannedAmount,
-    notes: notes || null,
-    updated_at: await getCurrentTimestamp(),
+function detachedExpectedSavingsSelector(claim) {
+  return {
+    table: 'savings_plan_items',
+    where: `record.id IN (
+      SELECT json_extract(item.value, '$.id')
+      FROM audit_log, json_each(audit_log.before_json, '$.savings_plan_items') AS item
+      WHERE audit_log.source = ?
+    )`,
+    params: [claim],
   };
+}
 
-  if (existingItem) {
-    await updateRow('savings_plan_items', existingItem.id, itemData);
-  } else {
-    await insertRow('savings_plan_items', itemData);
+function prepareExpectedSavingsUpsert(idSql, params, source, amount) {
+  return prepare(`
+    INSERT INTO savings_plan_items (expected_money_id, source, planned_date, amount, notes, updated_at)
+    SELECT id, COALESCE(?, NULLIF(trim(source), ''), 'Expected income'),
+      NULLIF(expected_date, ''), ?, NULLIF(notes, ''), CURRENT_TIMESTAMP
+    FROM expected_money WHERE id = ${idSql}
+    ON CONFLICT (expected_money_id) DO UPDATE SET
+      source = excluded.source,
+      planned_date = excluded.planned_date,
+      amount = excluded.amount,
+      notes = excluded.notes,
+      updated_at = excluded.updated_at
+  `, [source === undefined ? null : String(source || '').trim() || 'Expected income', amount, ...params]);
+}
+
+export async function addExpectedMoney({ source, expected_date, amount, planned_save_amount = 0, notes = null }) {
+  // The batch prevents another insert from changing which row has the highest ID.
+  const newId = '(SELECT MAX(id) FROM expected_money)';
+  const plannedAmount = Number(planned_save_amount || 0);
+  const mutations = [prepare(
+    'INSERT INTO expected_money (source, expected_date, amount, notes) VALUES (?, ?, ?, ?)',
+    [source, expected_date, amount, notes]
+  )];
+  if (plannedAmount > 0) {
+    mutations.push(prepareExpectedSavingsUpsert(newId, [], source, plannedAmount));
   }
+  const [result] = await runAuditOperation(getDb(), {
+    operation: 'expected_change',
+    table: 'expected_money',
+    action: 'create',
+    mutations,
+    after: expectedMoneySelectors(newId),
+  });
+  return toWriteResult(result);
 }
 
-export async function addExpectedMoney({ source, expected_date, amount, planned_save_amount = 0, notes }) {
-  const result = await insertRow('expected_money', {
-    source,
-    expected_date,
-    amount,
-    notes,
-  });
-
-  await syncExpectedSavingsPlanItem(result.lastInsertRowid, {
-    source,
-    expected_date,
-    planned_save_amount,
-    notes,
-  });
-  return result;
-}
-
-export async function addMonthlyAccountSeries(table, data) {
+export async function addAccountSeries(table, data) {
   return insertAccountSeries(getDb(), table, data);
 }
 
@@ -367,90 +353,145 @@ export async function updateExpectedMoney(
   id,
   { source, expected_date, amount, planned_save_amount, notes }
 ) {
-  const result = await updateRow('expected_money', id, {
-    source,
-    expected_date,
-    amount,
-    notes,
-  });
+  const fields = Object.entries({ source, expected_date, amount, notes }).filter(([, value]) => value !== undefined);
+  const mutations = [];
+  if (fields.length) {
+    const assignments = fields.map(([column]) => `${column} = ?`);
+    const values = fields.map(([, value]) => value);
+    if (amount !== undefined) {
+      // Legacy rows can still hold the old savings value. The linked row now owns that amount.
+      assignments.push('planned_save_amount = CASE WHEN planned_save_amount > ? THEN 0 ELSE planned_save_amount END');
+      values.push(amount);
+    }
+    mutations.push(prepare(
+      `UPDATE expected_money SET ${assignments.join(', ')} WHERE id = ?`,
+      [...values, id]
+    ));
+  }
 
-  await syncExpectedSavingsPlanItem(id, {
-    source,
-    expected_date,
-    planned_save_amount,
-    notes,
+  const plannedAmount = Number(planned_save_amount || 0);
+  mutations.push(plannedAmount <= 0
+    ? prepare('DELETE FROM savings_plan_items WHERE expected_money_id = ?', [id])
+    : prepareExpectedSavingsUpsert('?', [id], source, plannedAmount));
+  const selectors = expectedMoneySelectors('?', [id]);
+  const [result] = await runAuditOperation(getDb(), {
+    operation: 'expected_change',
+    table: 'expected_money',
+    action: 'update',
+    entityId: id,
+    before: selectors,
+    mutations,
+    after: selectors,
   });
-  return result;
+  return fields.length ? toWriteResult(result) : { changes: 0 };
 }
 
 export async function deleteExpectedMoney(id) {
-  return deleteRow('expected_money', id);
+  const [result] = await runAuditOperation(getDb(), {
+    operation: 'expected_change',
+    table: 'expected_money',
+    action: 'delete',
+    entityId: id,
+    before: expectedMoneySelectors('?', [id]),
+    mutations: [prepare('DELETE FROM expected_money WHERE id = ?', [id])],
+    after: (claim) => [detachedExpectedSavingsSelector(claim)],
+  });
+  return toWriteResult(result);
 }
 
-export async function completeExpectedMoney(id, { date, scope } = {}) {
-  const item = await getRowById('expected_money', Number(id));
-  if (!item) {
-    throw new Error('Expected money item not found');
-  }
-
+async function completeScheduledItem(table, id, { date, scope, account_id = null }) {
+  const expected = table === 'expected_money';
+  const dateField = expected ? 'expected_date' : 'pay_date';
+  const type = expected ? 'income' : 'expense';
   const normalizedScope = normalizeScope(scope);
-  const transactionResult = await insertRow(
-    'transactions',
-    {
-      amount: item.amount,
-      category: getTransactionCategory('income', normalizedScope),
-      type: 'income',
-      expense_group: null,
-      scope: normalizedScope,
-      notes: buildCompletionNotes(item.source, item.notes),
-      date: date || item.expected_date,
-    },
-    'completion'
-  );
+  const completionScope = expected ? '?' : "CASE WHEN scope = 'business' OR ? = 'business' THEN 'business' ELSE 'personal' END";
+  const category = expected ? "'Income'" : "CASE WHEN completion_scope = 'business' THEN 'Business' ELSE 'Other' END";
+  const expenseGroup = expected ? 'NULL' : "CASE WHEN completion_scope = 'personal' THEN expense_group ELSE NULL END";
+  const before = expected
+    ? expectedMoneySelectors('?', [id])
+    : [{ table, where: 'record.id = ?', params: [id] }];
+  const balances = balanceRows(account_id);
+  const result = await recordEntry({
+    operation: 'completion',
+    guard: { where: `EXISTS (SELECT 1 FROM ${table} WHERE id = ?)`, params: [id] },
+    table,
+    action: 'delete',
+    entityId: id,
+    before: [...before, ...balances],
+    mutations: [
+      prepare(`
+        INSERT INTO transactions (amount, category, type, expense_group, scope, notes, date, account_id)
+        SELECT amount, ${category}, ?, ${expenseGroup}, completion_scope,
+          CASE
+            WHEN source = '' THEN COALESCE(notes, '')
+            WHEN notes IS NULL OR notes = '' THEN source
+            ELSE source || ' • ' || notes
+          END,
+          COALESCE(?, ${dateField}), ?
+        FROM (SELECT *, ${completionScope} AS completion_scope FROM ${table} WHERE id = ?)
+      `, [
+        type,
+        date || null,
+        account_id,
+        normalizedScope,
+        id,
+      ]),
+      ...applyBalance(account_id),
+      prepare(`DELETE FROM ${table} WHERE id = ?`, [id]),
+    ],
+    after: (claim) => [
+      {
+        table: 'transactions',
+        where: `record.id = (SELECT MAX(id) FROM transactions) AND EXISTS (
+          SELECT 1 FROM audit_log
+          WHERE source = ? AND json_array_length(before_json, '$.${table}') = 1
+        )`,
+        params: [claim],
+      },
+      ...balances,
+      ...(expected ? [detachedExpectedSavingsSelector(claim)] : []),
+    ],
+  });
+  if (!result.meta?.changes) {
+    throw new Error(expected ? 'Expected money item not found' : 'Payable item not found');
+  }
+  return { transactionId: result.meta.last_row_id };
+}
 
-  await deleteRow('expected_money', Number(id), 'completion');
-  return { transactionId: transactionResult.lastInsertRowid };
+export async function completeExpectedMoney(id, options = {}) {
+  return completeScheduledItem('expected_money', Number(id), options);
 }
 
 export async function getAllPayables() {
   return allSql('SELECT * FROM payables ORDER BY pay_date ASC, id ASC');
 }
 
-export async function addPayable({ source, pay_date, amount, notes }) {
-  return insertRow('payables', { source, pay_date, amount, notes });
+export async function addPayable({ source, pay_date, amount, notes, expense_group, scope }) {
+  return insertRow('payables', {
+    source, pay_date, amount, notes, scope: scope ?? 'personal',
+    expense_group: scope === 'business' ? 'usual' : expense_group ?? 'usual',
+  });
 }
 
-export async function updatePayable(id, { source, pay_date, amount, notes }) {
-  return updateRow('payables', id, { source, pay_date, amount, notes });
+export async function updatePayable(id, { source, pay_date, amount, notes, expense_group, scope }) {
+  const entries = Object.entries({ source, pay_date, amount, notes, scope: scope ?? undefined })
+    .filter(([, value]) => value !== undefined);
+  const assignments = entries.map(([column]) => `${column} = ?`);
+  const values = entries.map(([, value]) => value);
+  if (scope != null || expense_group != null) {
+    assignments.push("expense_group = CASE WHEN COALESCE(?, scope) = 'business' THEN 'usual' ELSE COALESCE(?, expense_group) END");
+    values.push(scope ?? null, expense_group ?? null);
+  }
+  if (!assignments.length) return { changes: 0 };
+  return recordUpdate('payables', id, prepare(`UPDATE payables SET ${assignments.join(', ')} WHERE id = ?`, [...values, id]));
 }
 
 export async function deletePayable(id) {
   return deleteRow('payables', id);
 }
 
-export async function completePayable(id, { date, scope } = {}) {
-  const item = await getRowById('payables', Number(id));
-  if (!item) {
-    throw new Error('Payable item not found');
-  }
-
-  const normalizedScope = normalizeScope(scope);
-  const transactionResult = await insertRow(
-    'transactions',
-    {
-      amount: item.amount,
-      category: getTransactionCategory('expense', normalizedScope),
-      type: 'expense',
-      expense_group: 'usual',
-      scope: normalizedScope,
-      notes: buildCompletionNotes(item.source, item.notes),
-      date: date || item.pay_date,
-    },
-    'completion'
-  );
-
-  await deleteRow('payables', Number(id), 'completion');
-  return { transactionId: transactionResult.lastInsertRowid };
+export async function completePayable(id, options = {}) {
+  return completeScheduledItem('payables', Number(id), options);
 }
 
 export async function getAllRecurring() {
@@ -508,29 +549,36 @@ export async function deleteProject(id) {
 }
 
 export async function shiftProject(id, direction) {
-  const projects = await getAllProjects();
-  const currentIndex = projects.findIndex((project) => project.id === Number(id));
-  if (currentIndex === -1) {
-    throw new Error('Project not found');
-  }
-
-  const targetIndex = direction === 'up' ? currentIndex - 1 : direction === 'down' ? currentIndex + 1 : -1;
-  if (targetIndex < 0 || targetIndex >= projects.length) {
+  id = Number(id);
+  const neighbor = direction === 'up' ? 'lag' : direction === 'down' ? 'lead' : null;
+  if (!neighbor) {
+    if (!await getRowById('projects', id)) throw new Error('Project not found');
     return { changes: 0 };
   }
 
-  const currentProject = projects[currentIndex];
-  const targetProject = projects[targetIndex];
-  await updateRow('projects', currentProject.id, {
-    sort_order: targetProject.sort_order,
-    updated_at: await getCurrentTimestamp(),
+  const plannedMoves = `
+    WITH ranked AS (
+      SELECT id, sort_order, ${neighbor}(id) OVER ordering AS adjacent_id,
+        ${neighbor}(sort_order) OVER ordering AS adjacent_order
+      FROM projects WINDOW ordering AS (ORDER BY sort_order ASC, created_at DESC, id DESC)
+    ), pair AS (
+      SELECT * FROM ranked WHERE id = ? AND adjacent_id IS NOT NULL
+    )
+    SELECT id, adjacent_order AS next_order FROM pair
+    UNION ALL SELECT adjacent_id, sort_order FROM pair
+  `;
+  const [result] = await runAuditOperation(getDb(), {
+    operation: 'reorder', table: 'projects', action: 'update', entityId: id,
+    before: [{ table: 'projects', where: `record.id IN (SELECT id FROM (${plannedMoves}))`, params: [id] }],
+    mutations: [prepare(`
+      WITH moves AS MATERIALIZED (${plannedMoves})
+      UPDATE projects SET sort_order = moves.next_order, updated_at = CURRENT_TIMESTAMP
+      FROM moves WHERE projects.id = moves.id
+    `, [id])],
+    after: (claim) => [{ table: 'projects', where: `record.id IN (${idsInAuditBefore('projects')})`, params: [claim] }],
   });
-  await updateRow('projects', targetProject.id, {
-    sort_order: currentProject.sort_order,
-    updated_at: await getCurrentTimestamp(),
-  });
-
-  return { changes: 2 };
+  if (!result.meta?.changes && !await getRowById('projects', id)) throw new Error('Project not found');
+  return { changes: result.meta?.changes || 0 };
 }
 
 export async function markRecurringPaid(id, paid = true) {
@@ -550,68 +598,89 @@ export async function shiftDatedAccountItem(kind, id, direction) {
     throw new Error('Unsupported account list');
   }
 
-  const normalizedDirection =
-    direction === 'earlier' || direction === 'up'
-      ? 'up'
-      : direction === 'later' || direction === 'down'
-        ? 'down'
-        : null;
+  const step = direction === 'earlier' || direction === 'up'
+    ? -1
+    : direction === 'later' || direction === 'down' ? 1 : 0;
 
-  if (!normalizedDirection) {
-    throw new Error('Unsupported direction');
-  }
-
-  const items = await allSql(
-    `SELECT id, ${config.orderField} AS order_value FROM ${config.table} ORDER BY ${config.orderBy}`
-  );
-
-  const currentIndex = items.findIndex((item) => item.id === id);
-  if (currentIndex === -1) {
-    throw new Error('Item not found');
-  }
-
-  const currentItem = items[currentIndex];
-  let nextValue = currentItem.order_value;
+  if (!step) throw new Error('Unsupported direction');
 
   if (config.valueType === 'timestamp') {
-    const targetIndex =
-      normalizedDirection === 'up'
-        ? Math.max(0, currentIndex - 1)
-        : Math.min(items.length - 1, currentIndex + 1);
-
-    if (targetIndex === currentIndex) {
-      return { changes: 0 };
-    }
-
-    const reordered = [...items];
-    const [movedItem] = reordered.splice(currentIndex, 1);
-    reordered.splice(targetIndex, 0, movedItem);
-
-    const anchorValue = items[0].order_value;
-    for (let index = 0; index < reordered.length; index += 1) {
-      await updateRow(config.table, reordered[index].id, {
-        [config.orderField]: await addSeconds(anchorValue, -index),
-      });
-    }
-
-    return { changes: 1 };
-  } else if (config.valueType === 'date') {
-    if (normalizedDirection === 'up') {
-      const previousItem = items[currentIndex - 1];
-      nextValue = previousItem
-        ? addDays(previousItem.order_value, -1)
-        : addDays(currentItem.order_value, -1);
-    } else {
-      const followingItem = items[currentIndex + 1];
-      nextValue = followingItem
-        ? addDays(followingItem.order_value, 1)
-        : addDays(currentItem.order_value, 1);
-    }
-  } else {
-    throw new Error('Unsupported ordering strategy');
+    // Rank and swap inside the batch. Assign distinct timestamps in the new order.
+    const plannedMoves = `
+      WITH ranked AS MATERIALIZED (
+        SELECT id, created_at, row_number() OVER ordering AS position,
+          first_value(created_at) OVER ordering AS newest
+        FROM current_money WINDOW ordering AS (ORDER BY ${config.orderBy})
+      ), moved AS (
+        SELECT original.position, adjacent.position AS target
+        FROM ranked AS original
+        JOIN ranked AS adjacent ON adjacent.position = original.position + ?
+        WHERE original.id = ?
+      ), reordered AS (
+        SELECT ranked.id, ranked.created_at,
+          ranked.position IN (moved.position, moved.target) AS swapped,
+          datetime(ranked.newest, printf('%+d seconds', 1 - CASE ranked.position
+            WHEN moved.position THEN moved.target
+            WHEN moved.target THEN moved.position
+            ELSE ranked.position
+          END)) AS next_timestamp
+        FROM ranked CROSS JOIN moved
+      )
+      SELECT id, next_timestamp FROM reordered WHERE swapped OR created_at IS NOT next_timestamp
+    `;
+    const params = [step, id];
+    const [result] = await runAuditOperation(getDb(), {
+      operation: 'reorder', table: config.table, action: 'update', entityId: id,
+      before: [{ table: config.table, where: `record.id IN (SELECT id FROM (${plannedMoves}))`, params }],
+      mutations: [prepare(`
+        WITH changes AS MATERIALIZED (${plannedMoves})
+        UPDATE current_money SET created_at = changes.next_timestamp
+        FROM changes WHERE current_money.id = changes.id
+      `, params)],
+      after: (claim) => [{
+        table: config.table,
+        where: `record.id IN (${idsInAuditBefore(config.table)})`,
+        params: [claim],
+      }],
+    });
+    if (result.meta?.changes) return { changes: 1 };
+    if (!await getRowById(config.table, id)) throw new Error('Item not found');
+    return { changes: 0 };
   }
 
-  return updateRow(config.table, id, { [config.orderField]: nextValue });
+  const { table, orderField, orderBy } = config;
+  const neighbor = step < 0 ? 'lag' : 'lead';
+  const shiftDate = prepare(`
+    WITH dated AS MATERIALIZED (
+      SELECT id, date(COALESCE(${neighbor}(${orderField}) OVER (ORDER BY ${orderBy}), ${orderField}), ?) AS next_date
+      FROM ${table}
+    )
+    UPDATE ${table} SET ${orderField} = dated.next_date
+    FROM dated WHERE ${table}.id = dated.id AND dated.id = ?
+  `, [step < 0 ? '-1 day' : '+1 day', id]);
+  const rows = [{ table, where: 'record.id = ?', params: [id] }];
+  if (kind === 'expectedMoney') {
+    rows.push({ table: 'savings_plan_items', where: 'record.expected_money_id = ?', params: [id] });
+  }
+  const [result] = await runAuditOperation(getDb(), {
+    operation: 'reorder', table, action: 'update', entityId: id,
+    before: rows,
+    mutations: (claim) => {
+      if (kind !== 'expectedMoney') return [shiftDate];
+      return [shiftDate, prepare(`
+        UPDATE savings_plan_items SET planned_date = expected_money.expected_date, updated_at = CURRENT_TIMESTAMP
+        FROM expected_money
+        WHERE savings_plan_items.expected_money_id = expected_money.id
+          AND expected_money.id = ?
+          AND savings_plan_items.planned_date = (
+            SELECT json_extract(before_json, '$.expected_money[0].expected_date') FROM audit_log WHERE source = ?
+          )
+      `, [id, claim])];
+    },
+    after: rows,
+  });
+  if (!result.meta?.changes) throw new Error('Item not found');
+  return toWriteResult(result);
 }
 
 export async function getMetals() {
@@ -619,7 +688,7 @@ export async function getMetals() {
 }
 
 export async function updateMetals({ gold_24k_grams, gold_21k_grams, silver_kg }) {
-  return updateSingletonRow('metals', {
+  return updateRow('metals', 1, {
     gold_24k_grams,
     gold_21k_grams,
     silver_kg,
@@ -628,13 +697,25 @@ export async function updateMetals({ gold_24k_grams, gold_21k_grams, silver_kg }
 }
 
 export async function getLongTermSavings() {
-  return firstSql('SELECT * FROM long_term_savings WHERE id = 1');
+  const savings = await firstSql('SELECT * FROM long_term_savings WHERE id = 1');
+  if (!savings) return null;
+
+  const locations = parseJsonColumn(savings.cash_savings_locations);
+  return {
+    ...savings,
+    cash_savings_locations: locations ?? (savings.cash_savings_amount > 0
+      ? [{ location: 'Unassigned', amount: savings.cash_savings_amount }]
+      : []),
+  };
 }
 
-export async function updateLongTermSavings({ aub_pension_amount, cash_savings_amount }) {
-  return updateSingletonRow('long_term_savings', {
+export async function updateLongTermSavings({ aub_pension_amount, cash_savings_amount, cash_savings_locations }) {
+  return updateRow('long_term_savings', 1, {
     aub_pension_amount,
     cash_savings_amount,
+    cash_savings_locations: cash_savings_amount === undefined
+      ? undefined
+      : JSON.stringify(cash_savings_locations) ?? null,
     updated_at: await getCurrentTimestamp(),
   });
 }
@@ -703,27 +784,14 @@ export async function updateMetalPrices({
   silver_price_per_kg,
   fromApi = false,
 }) {
-  const beforeRow = await getMetals();
-  const fetchedAt = fromApi ? await getCurrentTimestamp() : null;
-
-  const result = await runSql(
-    `
-      UPDATE metals
-      SET gold_24k_price_per_gram = ?,
-          gold_21k_price_per_gram = ?,
-          silver_price_per_kg = ?,
-          prices_fetched_at = ?,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE id = 1
-    `,
-    [gold_24k_price_per_gram, gold_21k_price_per_gram, silver_price_per_kg, fetchedAt]
-  );
-
-  if (result.changes) {
-    await logAudit('metals', 'update', beforeRow, await getMetals());
-  }
-
-  return result;
+  const now = await getCurrentTimestamp();
+  return updateRow('metals', 1, {
+    gold_24k_price_per_gram,
+    gold_21k_price_per_gram,
+    silver_price_per_kg,
+    prices_fetched_at: fromApi ? now : null,
+    updated_at: now,
+  });
 }
 
 export async function getPrayers() {
@@ -736,25 +804,18 @@ export async function updatePrayer(prayer, delta) {
     throw new Error('Invalid prayer name');
   }
 
-  const beforeRow = await getPrayers();
-  const result = await runSql(
+  return recordUpdate('prayers', 1, prepare(
     `
       UPDATE prayers
       SET ${prayer} = MAX(0, ${prayer} + ?), updated_at = CURRENT_TIMESTAMP
       WHERE id = 1
     `,
     [delta]
-  );
-
-  if (result.changes) {
-    await logAudit('prayers', 'update', beforeRow, await getPrayers());
-  }
-
-  return result;
+  ));
 }
 
 export async function setPrayers(prayers) {
-  return updateSingletonRow('prayers', {
+  return updateRow('prayers', 1, {
     soboh: prayers.soboh,
     dohor: prayers.dohor,
     aaser: prayers.aaser,
@@ -836,7 +897,7 @@ export async function updateReminder(
   });
 }
 
-export async function markReminderDone(id) {
+export async function markReminderDone(id, dueAt) {
   const reminder = await getRowById('reminders', id);
   if (!reminder) {
     throw new Error('Reminder not found');
@@ -845,12 +906,26 @@ export async function markReminderDone(id) {
   const nowIso = new Date().toISOString();
   const nextDueAt = new Date(Date.now() + reminder.interval_hours * 60 * 60 * 1000).toISOString();
 
+  if (dueAt != null) {
+    return recordUpdate('reminders', id, prepare(`
+      UPDATE reminders SET last_done_at = ?, next_due_at = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND is_active = 1 AND next_due_at = ? AND julianday(next_due_at) <= julianday(?)
+    `, [nowIso, nextDueAt, id, dueAt, nowIso]));
+  }
   return updateRow('reminders', id, {
     last_done_at: nowIso,
     next_due_at: nextDueAt,
     is_active: 1,
     updated_at: await getCurrentTimestamp(),
   });
+}
+
+export async function snoozeReminder(id, dueAt, minutes) {
+  const now = Date.now();
+  return recordUpdate('reminders', id, prepare(`
+    UPDATE reminders SET next_due_at = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND is_active = 1 AND next_due_at = ? AND julianday(next_due_at) <= julianday(?)
+  `, [new Date(now + minutes * 60000).toISOString(), id, dueAt, new Date(now).toISOString()]));
 }
 
 export async function pauseReminder(id) {
@@ -871,57 +946,61 @@ export async function deleteReminder(id) {
   return deleteRow('reminders', id);
 }
 
-export async function getRecentAuditEntries(limit = 20) {
+export async function getRecentAuditEntries(limit = 20, beforeId = null) {
   const entries = await allSql(
     `
       SELECT *
       FROM audit_log
+      ${beforeId === null ? '' : 'WHERE id < ?'}
       ORDER BY id DESC
       LIMIT ?
     `,
-    [limit]
+    beforeId === null ? [limit] : [beforeId, limit]
   );
 
-  return entries.map((entry) => ({
-    ...entry,
-    before: parseJsonColumn(entry.before_json),
-    after: parseJsonColumn(entry.after_json),
-  }));
+  return entries.map((entry) => {
+    const undone = entry.source.startsWith(UNDONE_ACCOUNT_SERIES_PREFIX);
+    if (!undone && entry.source !== ACCOUNT_SERIES_SOURCE) {
+      return { ...entry, ...describeAuditOperation(entry) };
+    }
+
+    const after = parseJsonColumn(entry.after_json);
+    const items = after?.items ?? [];
+    const isExpected = entry.table_name === 'expected_money';
+    const dateField = isExpected ? 'expected_date' : 'pay_date';
+    const changes = items.flatMap(({ id, date, savings_id }) => {
+      const { source, amount, notes, planned_save_amount, expense_group, scope } = after;
+      const paymentFields = { id, source, amount, notes, [dateField]: date };
+      if (!isExpected) {
+        paymentFields.scope = scope ?? 'personal';
+        if (paymentFields.scope === 'personal') paymentFields.expense_group = expense_group ?? 'usual';
+      }
+      const payment = { table_name: entry.table_name, before: null, after: paymentFields };
+      if (!savings_id) return [payment];
+      const savings = { id: savings_id, source, amount: planned_save_amount, notes, planned_date: date, expected_money_id: id };
+      return [payment, { table_name: 'savings_plan_items', before: null, after: savings }];
+    });
+    return {
+      ...entry,
+      before: null,
+      after,
+      series_count: items.length,
+      changes,
+      undone,
+      undoable: !undone && items.length > 0,
+    };
+  });
 }
 
 export async function undoAuditEntry(auditId) {
   const entry = await firstSql('SELECT * FROM audit_log WHERE id = ?', [auditId]);
   if (!entry) {
-    throw new Error('Audit entry not found');
+    return { conflict: 'This history entry is no longer available. Reload recent changes.' };
   }
 
-  const before = parseJsonColumn(entry.before_json);
-  const after = parseJsonColumn(entry.after_json);
-
-  if (entry.action === 'create') {
-    if (!after?.id) {
-      throw new Error('Nothing to undo');
-    }
-    return deleteRow(entry.table_name, after.id, 'undo');
-  }
-
-  if (entry.action === 'delete') {
-    if (!before) {
-      throw new Error('Nothing to restore');
-    }
-    await restoreRow(entry.table_name, before, 'undo');
-    return { changes: 1 };
-  }
-
-  if (entry.action === 'update') {
-    if (!before) {
-      throw new Error('No previous state found');
-    }
-    await restoreRow(entry.table_name, before, 'undo');
-    return { changes: 1 };
-  }
-
-  throw new Error('Unsupported audit action');
+  if (entry.source.startsWith(UNDONE_ACCOUNT_SERIES_PREFIX)) return { changes: 0 };
+  if (entry.source === ACCOUNT_SERIES_SOURCE) return undoAccountSeries(getDb(), entry);
+  return undoAuditOperation(getDb(), entry);
 }
 
 export async function getDatabaseBackup() {

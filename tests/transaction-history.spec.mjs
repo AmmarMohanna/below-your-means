@@ -1,3 +1,4 @@
+import { mockFeed } from './mock-feed.mjs';
 import { createHmac } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 
@@ -32,7 +33,7 @@ async function setup(page, { entries = transactions, path = '/dashboard' } = {})
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     if (request.method() === 'GET') {
-      if (pathname === '/api/transactions') return route.fulfill({ json: entries });
+      if (pathname === '/api/transactions') return route.fulfill({ json: mockFeed(request, entries) });
       if (pathname === '/api/reminders') return route.fulfill({ json: [] });
       if (pathname === '/api/auth/check') return route.fulfill({ json: { authenticated: true } });
       if (pathname === '/api/accounts') return route.fulfill({ json: {
@@ -200,17 +201,29 @@ test('an empty History remains usable and makes no writes', async ({ page }) => 
   expect(state.unexpected).toHaveLength(0);
 });
 
-test('Money shows its five areas without Projects or project mutations', async ({ page }, testInfo) => {
+test('Money shows Current, Expected, Payables, and Savings', async ({ page }, testInfo) => {
   const state = await setup(page, { path: '/accounts' });
   const areas = page.getByRole('navigation', { name: 'Money areas', exact: true });
-  await expect(areas.getByRole('button')).toHaveCount(5);
-  for (const name of ['Current', 'Expected', 'Payables', 'Monthly', 'Savings']) {
+  await expect(areas.getByRole('button')).toHaveCount(4);
+  for (const name of ['Current', 'Expected', 'Payables', 'Savings']) {
     await expect(areas.getByRole('button', { name, exact: true })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Projects', exact: true })).toHaveCount(0);
   await expect(page.getByText('Saved project', { exact: true })).toHaveCount(0);
   await expectNoOverflow(page);
-  await page.screenshot({ path: testInfo.outputPath('money-without-projects.png'), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('money-overview.png'), fullPage: true });
   expect(state.writes).toHaveLength(0);
   expect(state.unexpected).toHaveLength(0);
+});
+
+test('authentication redirects to login when no session exists', async ({ page }) => {
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+});
+
+test('unauthenticated transaction requests require login', async ({ request }) => {
+  const response = await request.post('/api/transactions', { data: {}, maxRedirects: 0 });
+  expect([401, 302, 307]).toContain(response.status());
+  if (response.status() !== 401) expect(response.headers().location).toMatch(/\/login$/);
 });

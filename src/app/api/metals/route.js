@@ -26,6 +26,7 @@ export async function GET() {
     const longTermSavings = (await getLongTermSavings()) || {
       aub_pension_amount: 0,
       cash_savings_amount: 0,
+      cash_savings_locations: [],
     };
     
     // Build response with stored prices
@@ -59,6 +60,7 @@ export async function GET() {
       longTermSavings: {
         aub_pension_amount: longTermSavings.aub_pension_amount || 0,
         cash_savings_amount: longTermSavings.cash_savings_amount || 0,
+        cash_savings_locations: longTermSavings.cash_savings_locations,
         total:
           totalValue +
           (longTermSavings.cash_savings_amount || 0),

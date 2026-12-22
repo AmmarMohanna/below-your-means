@@ -4,6 +4,51 @@ import { buildSavingsProjection, buildStatistics, isValidDate } from '../src/lib
 
 const expense = (id, date, amount, scope = 'personal') => ({ id, date, amount, scope, type: 'expense', notes: `Expense ${id}` });
 
+test('expense types reconcile personal totals and filter comparisons, trends, and every purchase', () => {
+  const transactions = [
+    expense(1, '2026-09-01', 10.1),
+    { ...expense(2, '2026-09-02', 20.2), expense_group: 'usual' },
+    { ...expense(3, '2026-09-03', 5.25), expense_group: 'charity' },
+    { ...expense(4, '2026-09-04', 300), expense_group: 'luxury' },
+    { ...expense(5, '2026-09-04', 900, 'business'), expense_group: 'charity' },
+    { ...expense(6, '2026-09-04', 800), type: 'income', expense_group: 'charity' },
+    { ...expense(7, '2026-09-06', 700), expense_group: 'charity' },
+    { ...expense(8, '2026-08-01', 10.5), expense_group: 'charity' },
+    { ...expense(9, '2026-08-06', 100), expense_group: 'charity' },
+    { ...expense(10, '2026-02-30', 100), expense_group: 'charity' },
+  ];
+  const input = { transactions, today: '2026-09-05' };
+  const all = buildStatistics(input);
+  assert.deepEqual(all.expenseGroups, [
+    { group: 'usual', total: 30.3, count: 2 },
+    { group: 'luxury', total: 300, count: 1 },
+    { group: 'charity', total: 5.25, count: 1 },
+  ]);
+  assert.equal(all.total, 1235.55);
+  const personal = buildStatistics({ ...input, scope: 'personal' });
+  assert.equal(personal.total, 335.55);
+  assert.equal(all.largest.find((row) => row.id === 4).expense_group, 'luxury');
+  assert.equal(all.largest.find((row) => row.id === 5).expense_group, null);
+  const charity = buildStatistics({ ...input, expenseGroup: 'charity' });
+  assert.equal(charity.total, 5.25);
+  assert.equal(charity.comparison.total, 10.5);
+  assert.equal(charity.comparison.percent, -50);
+  assert.equal(charity.monthly.find((row) => row.month === '2026-08').total, 110.5);
+  assert.equal(charity.monthly.find((row) => row.month === '2026-09').total, 5.25);
+  assert.deepEqual(charity.expenses.map((row) => row.id), [3]);
+  assert.deepEqual(charity.expenseGroups, all.expenseGroups);
+  assert.deepEqual(charity.largest, []);
+  assert.deepEqual(charity.savings, all.savings);
+  const usual = buildStatistics({ ...input, expenseGroup: 'usual' });
+  assert.deepEqual(usual.expenses.map((row) => row.id), [2, 1]);
+  assert.ok(usual.expenses.every((row) => row.expense_group === 'usual'));
+  const empty = buildStatistics({ ...input, month: '2026-07', expenseGroup: 'luxury' });
+  assert.equal(empty.total, 0);
+  assert.deepEqual(empty.expenses, []);
+  assert.throws(() => buildStatistics({ ...input, expenseGroup: 'unknown' }), RangeError);
+  assert.throws(() => buildStatistics({ ...input, scope: 'business', expenseGroup: 'charity' }), RangeError);
+});
+
 test('month and scope totals reconcile with zero-filled bars', () => {
   const transactions = [expense(1, '2026-07-01', 10.1), expense(2, '2026-08-02', 20.2), expense(3, '2026-08-03', 5.1), expense(4, '2026-08-04', 30, 'business'), expense(5, '2026-08-05', 8), expense(6, '2026-08-06', 9), expense(7, '2026-10-01', 999), expense(8, '2026-02-30', 999), { ...expense(9, '2026-08-01', 500), type: 'income' }];
   const all = buildStatistics({ transactions, month: '2026-08', today: '2026-09-05' });

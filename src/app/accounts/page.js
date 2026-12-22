@@ -4,28 +4,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import BottomNav from "@/components/BottomNav";
+import PaymentAccount from "@/components/PaymentAccount";
 import AppHeader from "@/components/AppHeader";
 import { HIDDEN_AMOUNT, MoneyInput, useMoneyVisibility } from "@/components/MoneyVisibility";
 import AppIcon from "@/components/AppIcon";
-import { getTodayBeirut, getNextMonthlyPaymentDate, isValidDateOnly } from "@/lib/date";
-import { buildMonthlyDates, isValidCalendarDate, MAX_MONTHLY_ENTRIES } from "@/lib/monthly-series";
+import { getTodayBeirut } from "@/lib/date";
+import { buildRepeatDates, isValidCalendarDate, MAX_REPEAT_ENTRIES, REPEAT_FREQUENCIES } from "@/lib/monthly-series";
+import { EXPENSE_GROUPS, EXPENSE_GROUP_LABELS } from "@/lib/transaction-entry";
 
+import entryStyles from "@/app/dashboard/dashboard.module.css";
 import styles from "./accounts.module.css";
 
 const tabs = [
   { id: "current", name: "Current", icon: "money", description: "Cash and accounts" },
   { id: "expected", name: "Expected", icon: "incoming", description: "Income on the way" },
   { id: "payables", name: "Payables", icon: "outgoing", description: "What you owe" },
-  { id: "recurring", name: "Monthly", icon: "repeat", description: "Regular payments" },
   { id: "metals", name: "Savings", icon: "savings", description: "Holdings and plans" },
 ];
 
-const recurringTypes = ["Family", "Home", "Personal", "Subscription", "Donations"];
 const troyOuncesPerKg = 32.1507465686;
 
-function displayMoney(value) {
+function displayMoney(value, maximumFractionDigits = 2) {
   return new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: value >= 1000 ? 0 : 2,
+    maximumFractionDigits,
+    minimumFractionDigits: Number.isInteger(Number(value)) ? 0 : Math.min(maximumFractionDigits, 2),
   }).format(value || 0);
 }
 
@@ -84,11 +86,15 @@ function joinParts(...parts) {
   return parts.filter(Boolean).join(" • ");
 }
 
-function getInitialForm(tab) {
-  if (tab === "recurring") {
-    return { target: "", type: "Personal", amount: "" };
-  }
+function getPayableExpenseGroup(item) {
+  return EXPENSE_GROUPS.includes(item.expense_group) ? item.expense_group : "usual";
+}
 
+function getPayableScope(item) {
+  return item.scope === "business" ? "business" : "personal";
+}
+
+function getInitialForm(tab) {
   if (tab === "current") {
     return { location: "", amount: "", notes: "" };
   }
@@ -104,7 +110,7 @@ function getInitialForm(tab) {
   }
 
   if (tab === "payables") {
-    return { source: "", pay_date: getTodayBeirut(), amount: "", notes: "" };
+    return { source: "", pay_date: getTodayBeirut(), amount: "", scope: "personal", expense_group: "usual", notes: "" };
   }
 
   return { person: "", amount: "", notes: "" };
@@ -119,8 +125,8 @@ function getInitialSavingsPlanForm() {
   };
 }
 
-function getInitialMonthlyRepeat() {
-  return { enabled: false, endType: "count", count: "6", endDate: "" };
+function getInitialRepeatOptions() {
+  return { enabled: false, frequency: "monthly", endType: "count", count: "6", endDate: "" };
 }
 
 export default function Accounts() {
@@ -133,7 +139,6 @@ export default function Accounts() {
     currentMoney: [],
     expectedMoney: [],
     payables: [],
-    recurring: [],
   });
   const [metals, setMetals] = useState({
     holdings: { gold_24k_grams: 0, gold_21k_grams: 0, silver_kg: 0 },
@@ -143,8 +148,11 @@ export default function Accounts() {
   const [metalsForm, setMetalsForm] = useState({ gold_24k_grams: 0, gold_21k_grams: 0, silver_kg: 0 });
   const [pensionAmount, setPensionAmount] = useState(0);
   const [pensionForm, setPensionForm] = useState(0);
-  const [cashSavingsAmount, setCashSavingsAmount] = useState(0);
-  const [cashSavingsForm, setCashSavingsForm] = useState(0);
+  const cashSavingsAmount = metals.longTermSavings?.cash_savings_amount || 0;
+  const cashSavingsLocations = metals.longTermSavings?.cash_savings_locations ?? [];
+  const [cashSavingsExpanded, setCashSavingsExpanded] = useState(false);
+  const [cashSavingsDraft, setCashSavingsDraft] = useState(null);
+  const nextCashLocationKey = useRef(0);
   const [savingsPlan, setSavingsPlan] = useState({
     items: [],
     summary: { planned: 0, item_count: 0 },
@@ -164,9 +172,10 @@ export default function Accounts() {
   const actionErrorRef = useRef(null);
   const [savingsPlanUncertain, setSavingsPlanUncertain] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [editingSeries, setEditingSeries] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [formData, setFormData] = useState(getInitialForm("current"));
-  const [monthlyRepeat, setMonthlyRepeat] = useState(getInitialMonthlyRepeat);
+  const [repeatOptions, setRepeatOptions] = useState(getInitialRepeatOptions);
   const [formSubmitting, setFormSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [formUncertain, setFormUncertain] = useState(false);
@@ -175,14 +184,10 @@ export default function Accounts() {
   const sourceInputRef = useRef(null);
   const [metalsEditing, setMetalsEditing] = useState(false);
   const [pensionEditing, setPensionEditing] = useState(false);
-  const [cashSavingsEditing, setCashSavingsEditing] = useState(false);
   const [pricesEditing, setPricesEditing] = useState(false);
   const [refreshingLivePrices, setRefreshingLivePrices] = useState(false);
   const [completingId, setCompletingId] = useState(null);
   const [monthGroupOverrides, setMonthGroupOverrides] = useState({});
-  const [payingIds, setPayingIds] = useState([]);
-  const [paymentErrors, setPaymentErrors] = useState({});
-  const [today, setToday] = useState(getTodayBeirut);
   const detailHeadingRef = useRef(null);
   const overviewRef = useRef(null);
   const navigationPendingRef = useRef(false);
@@ -220,39 +225,6 @@ export default function Accounts() {
     accountFormRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
   }, [activeTab, editingId, showAddForm]);
 
-  useEffect(() => {
-    const refreshToday = () => setToday(getTodayBeirut());
-    const timer = setInterval(refreshToday, 60_000);
-    window.addEventListener("focus", refreshToday);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", refreshToday);
-    };
-  }, []);
-
-  const handleRecurringPaid = async (id, paid) => {
-    setPayingIds((previous) => [...previous, id]);
-    setPaymentErrors((previous) => ({ ...previous, [id]: "" }));
-    try {
-      const response = await fetch(`/api/accounts/recurring/${id}/payment`, { method: paid ? "POST" : "DELETE" });
-      if (response.status === 401) {
-        router.push("/login");
-        return;
-      }
-      if (!response.ok) throw new Error("Could not save payment. Please try again.");
-      const { item } = await response.json();
-      setData((previous) => ({
-        ...previous,
-        recurring: previous.recurring.map((row) => row.id === item.id ? item : row),
-      }));
-      setToday(getTodayBeirut());
-    } catch {
-      setPaymentErrors((previous) => ({ ...previous, [id]: "Could not save payment. Please try again." }));
-    } finally {
-      setPayingIds((previous) => previous.filter((value) => value !== id));
-    }
-  };
-
   const fetchData = useCallback(async () => {
     try {
       const response = await fetch("/api/accounts");
@@ -287,8 +259,6 @@ export default function Accounts() {
       setMetalsForm(result.holdings);
       setPensionAmount(result.longTermSavings?.aub_pension_amount || 0);
       setPensionForm(result.longTermSavings?.aub_pension_amount || 0);
-      setCashSavingsAmount(result.longTermSavings?.cash_savings_amount || 0);
-      setCashSavingsForm(result.longTermSavings?.cash_savings_amount || 0);
       setPricesForm({
         gold_per_oz: Math.round((result.prices.gold_24k_per_gram || 85) * 31.1035),
         silver_per_kg: result.prices.silver_per_kg || 950,
@@ -344,32 +314,22 @@ export default function Accounts() {
       cash: data.currentMoney.reduce((sum, item) => sum + (item.amount || 0), 0),
       expected: data.expectedMoney.reduce((sum, item) => sum + (item.amount || 0), 0),
       owe: data.payables.reduce((sum, item) => sum + (item.amount || 0), 0),
-      monthly: data.recurring.reduce((sum, item) => sum + (item.amount || 0), 0),
       longTermSavings: (metals.values.total || 0) + cashSavingsAmount,
     }),
     [cashSavingsAmount, data, metals.values.total]
-  );
-
-  const recurringByType = useMemo(
-    () =>
-      recurringTypes.reduce((groups, type) => {
-        groups[type] = data.recurring.filter((item) => item.type === type);
-        return groups;
-      }, {}),
-    [data.recurring]
   );
 
   const getTableName = (tab) => {
     if (tab === "current") return "currentMoney";
     if (tab === "expected") return "expectedMoney";
     if (tab === "payables") return "payables";
-    if (tab === "recurring") return "recurring";
     return "currentMoney";
   };
 
   const resetForm = (tab = activeTab) => {
     setFormData(getInitialForm(tab));
-    setMonthlyRepeat(getInitialMonthlyRepeat());
+    setEditingSeries(null);
+    setRepeatOptions(getInitialRepeatOptions());
     setFormError("");
     setFormUncertain(false);
   };
@@ -399,15 +359,18 @@ export default function Accounts() {
     }));
   };
 
-  const getMonthlyPlan = () => {
-    if (editingId !== null || !["expected", "payables"].includes(activeTab) || !monthlyRepeat.enabled) {
+  const dateField = activeTab === "expected" ? "expected_date" : "pay_date";
+  const supportsRepeat = ["expected", "payables"].includes(activeTab) && (editingId === null || editingSeries !== null);
+  const getRepeatPlan = () => {
+    if (!supportsRepeat || !repeatOptions.enabled) {
       return { repeat: null, dates: [], error: "" };
     }
-    const repeat = monthlyRepeat.endType === "count"
-      ? { end_type: "count", count: Number(monthlyRepeat.count) }
-      : { end_type: "date", end_date: monthlyRepeat.endDate };
+    const { frequency, endType, count, endDate } = repeatOptions;
+    const repeat = endType === "count"
+      ? { frequency, end_type: "count", count: Number(count) }
+      : { frequency, end_type: "date", end_date: endDate };
     try {
-      const dates = buildMonthlyDates(activeTab === "expected" ? formData.expected_date : formData.pay_date, repeat);
+      const dates = buildRepeatDates(formData[dateField], repeat);
       return { repeat, dates, error: "" };
     } catch (error) {
       return { repeat, dates: [], error: error.message };
@@ -415,21 +378,16 @@ export default function Accounts() {
   };
 
   const getFormValidationError = () => {
-    if (activeTab === "recurring" && formData.last_paid_date &&
-      (!isValidDateOnly(formData.last_paid_date) || formData.last_paid_date > today)) {
-      return "Last paid must be a valid date on or before today.";
-    }
     if (!["expected", "payables"].includes(activeTab)) return "";
     if (!formData.source?.trim()) return activeTab === "expected" ? "Source is required." : "Payee is required.";
     if (formData.source.length > 500) return "Use 500 characters or fewer.";
-    const date = activeTab === "expected" ? formData.expected_date : formData.pay_date;
-    if (!isValidCalendarDate(date)) return "Choose a valid date.";
+    if ((!editingSeries || repeatOptions.enabled) && !isValidCalendarDate(formData[dateField])) return "Choose a valid date.";
     if (formData.amount === "" || !Number.isFinite(Number(formData.amount)) || Number(formData.amount) < 0) return "Enter an amount of zero or more.";
     if ((formData.notes || "").length > 2000) return "Keep notes to 2,000 characters or fewer.";
     if (activeTab === "expected" && formData.planned_save_amount !== "" && formData.planned_save_amount != null && (!Number.isFinite(Number(formData.planned_save_amount)) || Number(formData.planned_save_amount) < 0 || Number(formData.planned_save_amount) > Number(formData.amount))) {
       return "Planned savings must be between zero and the expected amount.";
     }
-    return getMonthlyPlan().error;
+    return getRepeatPlan().error;
   };
 
   const submitAccountForm = async (id = null) => {
@@ -437,13 +395,23 @@ export default function Accounts() {
     const validationError = getFormValidationError();
     if (validationError) { setFormError(validationError); return; }
     const table = getTableName(activeTab);
-    const monthlyPlan = getMonthlyPlan();
-    const fields = { ...formData };
-    delete fields.monthly_repeat;
-    const payload = { table, ...fields };
-    if (id !== null) payload.id = id;
-    else if (["expected", "payables"].includes(activeTab)) payload.monthly_repeat = monthlyPlan.repeat;
+    const repeatPlan = getRepeatPlan();
+    const { source, notes, planned_save_amount, scope, expense_group } = formData;
+    const payload = editingSeries
+      ? {
+        table, action: "edit_series", series_id: editingSeries.id, series_item_ids: editingSeries.itemIds, source, notes,
+        ...(activeTab === "expected" ? { planned_save_amount } : { scope, expense_group }),
+      }
+      : { table, ...formData };
+    delete payload.monthly_repeat;
+    delete payload.repeat;
+    if (id !== null && !editingSeries) payload.id = id;
+    if (repeatPlan.repeat) {
+      payload.repeat = repeatPlan.repeat;
+      if (editingSeries) payload[dateField] = formData[dateField];
+    }
     if (["expected", "payables"].includes(activeTab)) payload.amount = Number(formData.amount);
+    if (activeTab === "payables" && payload.scope === "business") payload.expense_group = null;
     formSubmittingRef.current = true;
     setFormSubmitting(true);
     setFormError("");
@@ -461,6 +429,7 @@ export default function Accounts() {
       if (!response.ok) {
         const failure = new Error(result?.error || "Could not save this item. Please try again.");
         failure.uncertain = response.status >= 500 || response.status === 408 || Boolean(result?.uncertain);
+        if (editingSeries && (response.status === 404 || response.status === 409)) await fetchData();
         throw failure;
       }
       if (result?.success !== true || (id === null && (!Number.isSafeInteger(Number(result.id)) || Number(result.id) <= 0))) throw new Error("The save response could not be confirmed.");
@@ -525,7 +494,7 @@ export default function Accounts() {
     }
   };
 
-  const handleComplete = async (table, id) => {
+  const handleComplete = async (table, id, scope = "personal", accountId) => {
     const completionKey = `${table}:${id}`;
     if (!beginAction(`complete:${completionKey}`)) return;
     setCompletingId(completionKey);
@@ -536,10 +505,11 @@ export default function Accounts() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "complete",
+          ...(accountId && { account_id: Number(accountId) }),
           table,
           id,
           date: getTodayBeirut(),
-          scope: "personal",
+          scope,
         }),
       });
 
@@ -635,13 +605,25 @@ export default function Accounts() {
   };
 
 
-  const startEdit = (item) => {
+  const startEdit = (item, editSeries = false) => {
     if (formSubmittingRef.current || pendingActionRef.current) return;
     if (formUncertain) { fetchData(); if (activeTab === "expected") fetchSavingsPlan(); }
+    const members = editSeries
+      ? data[getTableName(activeTab)].filter((member) => member.series_id === item.series_id)
+        .sort((first, second) => first[dateField].localeCompare(second[dateField]) || first.id - second.id)
+      : [];
+    const { series_id, series_frequency, ...editableFields } = members[0] ?? item;
     resetForm();
     setEditingId(item.id);
     setShowAddForm(false);
-    setFormData({ ...item });
+    if (members.length) {
+      setEditingSeries({ id: series_id, itemIds: members.map(({ id }) => id) });
+      const initial = getInitialRepeatOptions();
+      setRepeatOptions({ ...initial, frequency: series_frequency || initial.frequency, count: String(members.length) });
+    }
+    setFormData(activeTab === "payables"
+      ? { ...editableFields, scope: getPayableScope(editableFields), expense_group: getPayableExpenseGroup(editableFields) }
+      : editableFields);
   };
 
   const handleMetalsUpdate = async () => {
@@ -690,24 +672,59 @@ export default function Accounts() {
     }
   };
 
-  const handleCashSavingsUpdate = async () => {
-    if (!beginAction("cash-savings")) return;
+  const newCashLocation = (location = "", amount = "") => ({
+    key: nextCashLocationKey.current++,
+    location,
+    amount,
+  });
+
+  const startCashSavingsEdit = () => {
+    setCashSavingsDraft(cashSavingsLocations.length
+      ? cashSavingsLocations.map(({ location, amount }) => newCashLocation(location, String(amount)))
+      : [newCashLocation()]);
+  };
+
+  const updateCashLocation = (key, fields) => {
+    setCashSavingsDraft((draft) => draft.map((row) => row.key === key ? { ...row, ...fields } : row));
+  };
+
+  const handleCashSavingsUpdate = async (event) => {
+    event.preventDefault();
+    if (amountsHidden || !beginAction("cash-savings")) return;
     try {
       const response = await fetch("/api/long-term-savings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cash_savings_amount: cashSavingsForm }),
+        body: JSON.stringify({
+          cash_savings_locations: cashSavingsDraft.map(({ location, amount }) => ({
+            location,
+            amount: Number(amount),
+          })),
+        }),
       });
 
+      const result = await response.json();
+      if (response.status === 400) {
+        setActionError(result.error);
+        return;
+      }
       if (!response.ok) {
-        throw new Error("Failed to update current cash savings");
+        throw new Error("Failed to save cash savings");
       }
 
-      setCashSavingsEditing(false);
-      await fetchMetals();
+      setMetals((previous) => ({
+        ...previous,
+        longTermSavings: {
+          ...previous.longTermSavings,
+          cash_savings_locations: result.cash_savings_locations,
+          cash_savings_amount: result.cash_savings_amount,
+          total: previous.values.total + result.cash_savings_amount,
+        },
+      }));
+      setCashSavingsDraft(null);
     } catch (error) {
       console.error("Error updating current cash savings:", error);
-      setActionError("Could not save cash savings. Your value is still here.");
+      setActionError("Could not save cash savings. Your changes are still here.");
     } finally {
       endAction();
     }
@@ -798,7 +815,7 @@ export default function Accounts() {
             <input
               type="text"
               className={styles.formInput}
-              placeholder="Where is the money?" aria-label="Location"
+              placeholder="Location" aria-label="Location"
               value={formData.location || ""}
               onChange={(event) => setFormData({ ...formData, location: event.target.value })}
             />
@@ -844,11 +861,12 @@ export default function Accounts() {
             />
           </label>
           <label className={styles.formField}>
-            <span className={styles.formLabel}>Expected date</span>
+            <span className={styles.formLabel}>{editingSeries ? "First payment date" : "Expected date"}</span>
             <input
               type="date"
               className={styles.formInput}
-              aria-label="Expected date"
+              aria-label={editingSeries ? "First payment date" : "Expected date"}
+              disabled={Boolean(editingSeries && !repeatOptions.enabled)}
               value={formData.expected_date || ""}
               onChange={(event) => setFormData({ ...formData, expected_date: event.target.value })}
             />
@@ -898,11 +916,12 @@ export default function Accounts() {
             />
           </label>
           <label className={styles.formField}>
-            <span className={styles.formLabel}>Pay date</span>
+            <span className={styles.formLabel}>{editingSeries ? "First payment date" : "Pay date"}</span>
             <input
               type="date"
               className={styles.formInput}
-              aria-label="Pay date"
+              aria-label={editingSeries ? "First payment date" : "Pay date"}
+              disabled={Boolean(editingSeries && !repeatOptions.enabled)}
               value={formData.pay_date || ""}
               onChange={(event) => setFormData({ ...formData, pay_date: event.target.value })}
             />
@@ -919,6 +938,30 @@ export default function Accounts() {
               onChange={(event) => setFormData({ ...formData, amount: event.target.value })}
             />
           </label>
+          <div className={styles.formField}>
+            <span id="payable-scope-label" className={styles.formLabel}>Scope</span>
+            <div className={entryStyles.segmented} role="group" aria-labelledby="payable-scope-label">
+              {["personal", "business"].map((value) => (
+                <button key={value} type="button" aria-pressed={formData.scope === value}
+                  className={`${entryStyles.segment} ${formData.scope === value ? entryStyles.segmentActive : ""}`}
+                  onClick={() => setFormData({ ...formData, scope: value })}>
+                  {value === "personal" ? "Personal" : "Business"}
+                </button>
+              ))}
+            </div>
+          </div>
+          {formData.scope === "personal" && <div className={styles.formField}>
+            <span id="payable-expense-type-label" className={styles.formLabel}>Expense type</span>
+            <div className={entryStyles.segmented} role="group" aria-labelledby="payable-expense-type-label">
+              {EXPENSE_GROUPS.map((value) => (
+                <button key={value} type="button" aria-pressed={formData.expense_group === value}
+                  className={`${entryStyles.segment} ${formData.expense_group === value ? entryStyles.segmentActive : ""}`}
+                  onClick={() => setFormData({ ...formData, expense_group: value })}>
+                  {EXPENSE_GROUP_LABELS[value]}
+                </button>
+              ))}
+            </div>
+          </div>}
           <label className={styles.formField}>
             <span className={styles.formLabel}>Notes (optional)</span>
             <input
@@ -935,111 +978,79 @@ export default function Accounts() {
       );
     }
 
-    if (activeTab === "recurring") {
-      return (
-        <>
-          <label className={styles.formField}>
-            <span className={styles.formLabel}>Payment to</span>
-            <input
-              type="text"
-              className={styles.formInput}
-              placeholder="Payment to" aria-label="Payment to"
-              value={formData.target || ""}
-              onChange={(event) => setFormData({ ...formData, target: event.target.value })}
-            />
-          </label>
-          <label className={styles.formField}>
-            <span className={styles.formLabel}>Payment type</span>
-            <select
-              aria-label="Payment type"
-              className={styles.formInput}
-              value={formData.type || "Personal"}
-              onChange={(event) => setFormData({ ...formData, type: event.target.value })}
-            >
-              {recurringTypes.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.formField}>
-            <span className={styles.formLabel}>Amount</span>
-            <MoneyInput
-              type="number"
-              className={styles.formInput}
-              placeholder="Amount" aria-label="Amount"
-              value={formData.amount || ""}
-              onChange={(event) => setFormData({ ...formData, amount: parseFloat(event.target.value) || 0 })}
-            />
-          </label>
-          <label className={styles.formField}>
-            <span className={styles.formLabel}>Last paid (optional)</span>
-            <input
-              type="date"
-              className={styles.formInput}
-              max={today}
-              value={formData.last_paid_date || ""}
-              onChange={(event) => setFormData({ ...formData, last_paid_date: event.target.value })}
-            />
-          </label>
-        </>
-      );
-    }
-
     return null;
   };
 
   const renderForm = () => {
     if (!showAddForm && editingId === null) return null;
-    const monthlyPlan = getMonthlyPlan();
-    const supportsMonthlyRepeat = editingId === null && ["expected", "payables"].includes(activeTab);
-    const showAdvanced = activeTab === "expected" || supportsMonthlyRepeat;
-    const startDate = activeTab === "expected" ? formData.expected_date : formData.pay_date;
+    const repeatPlan = getRepeatPlan();
+    const showAdvanced = activeTab === "expected" || supportsRepeat;
+    const startDate = formData[dateField];
+    const savesPerOccurrence = Boolean(editingSeries || (supportsRepeat && repeatOptions.enabled));
+    const remainingCount = editingSeries?.itemIds.length ?? 0;
 
     return (
       <div ref={accountFormRef} className={styles.formCard} aria-busy={formSubmitting}>
+        {editingSeries && <div>
+          <h3 className={styles.groupTitle}>Edit series</h3>
+          <p className={styles.formHelp}>
+            {remainingCount === 1
+              ? "Changes apply to the remaining payment."
+              : `Changes apply to all ${remainingCount} remaining payments.`}
+          </p>
+        </div>}
         <fieldset className={styles.formFields} disabled={formSubmitting || formUncertain} onChange={() => setFormError("")}>
           <div className={styles.formGrid}>{renderFormFields()}</div>
-          {showAdvanced && <details key={`${activeTab}-${editingId ?? "new"}`} className={styles.advanced}>
+          {showAdvanced && <details key={`${activeTab}-${editingSeries?.id ?? editingId ?? "new"}`}
+            open={editingSeries ? true : undefined} className={styles.advanced}>
             <summary>Advanced</summary>
             <div className={styles.advancedFields}>
               {activeTab === "expected" && <label className={styles.formField}>
                 <span className={styles.formLabel}>Add to savings plan (optional)</span>
                 <MoneyInput type="number" aria-label="Add to savings plan (optional)" className={styles.formInput} min="0" max={formData.amount === "" ? undefined : formData.amount} step="0.01" inputMode="decimal"
-                  aria-describedby={supportsMonthlyRepeat && monthlyRepeat.enabled ? "expected-repeat-savings-help" : undefined}
+                  aria-describedby={savesPerOccurrence ? "expected-repeat-savings-help" : undefined}
                   placeholder="Amount" value={formData.planned_save_amount ?? ""}
                   onChange={(event) => setFormData({ ...formData, planned_save_amount: event.target.value === "" ? "" : Number(event.target.value) })} />
-                {supportsMonthlyRepeat && monthlyRepeat.enabled && <span id="expected-repeat-savings-help" className={styles.formHelp}>Per month.</span>}
+                {savesPerOccurrence && <span id="expected-repeat-savings-help" className={styles.formHelp}>Per occurrence.</span>}
               </label>}
-              {supportsMonthlyRepeat && <>
+              {supportsRepeat && <>
                 <label className={styles.repeatToggle}>
-                  <input type="checkbox" checked={monthlyRepeat.enabled} onChange={(event) => setMonthlyRepeat({ ...monthlyRepeat, enabled: event.target.checked })} />
-                  <span>Repeat monthly</span>
+                  <input type="checkbox" checked={repeatOptions.enabled} onChange={(event) => setRepeatOptions({ ...repeatOptions, enabled: event.target.checked })} />
+                  <span>{editingSeries ? "Change schedule" : "Repeat"}</span>
                 </label>
-                {monthlyRepeat.enabled && <>
+                {repeatOptions.enabled && <>
+                  <label className={styles.formField}>
+                    <span className={styles.formLabel}>Frequency</span>
+                    <select aria-label="Frequency" className={`${styles.formInput} ${styles.repeatSelect}`} value={repeatOptions.frequency}
+                      onChange={(event) => setRepeatOptions({ ...repeatOptions, frequency: event.target.value })}>
+                      {REPEAT_FREQUENCIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </label>
                   <div className={styles.formGrid}>
                     <label className={styles.formField}>
                       <span className={styles.formLabel}>Repeat until</span>
-                      <select aria-label="Repeat until" className={`${styles.formInput} ${styles.repeatSelect}`} value={monthlyRepeat.endType}
-                        onChange={(event) => setMonthlyRepeat({ ...monthlyRepeat, endType: event.target.value })}>
-                        <option value="count">Number of months</option><option value="date">End date</option>
+                      <select aria-label="Repeat until" className={`${styles.formInput} ${styles.repeatSelect}`} value={repeatOptions.endType}
+                        onChange={(event) => setRepeatOptions({ ...repeatOptions, endType: event.target.value })}>
+                        <option value="count">Number of payments</option>
+                        <option value="date">End date</option>
                       </select>
                     </label>
-                    {monthlyRepeat.endType === "count" ? <label className={styles.formField}>
-                      <span className={styles.formLabel}>Number of months</span>
-                      <input type="number" className={styles.formInput} min="1" max={MAX_MONTHLY_ENTRIES} step="1" inputMode="numeric" value={monthlyRepeat.count}
-                        aria-describedby={monthlyPlan.error ? undefined : "monthly-repeat-help"} aria-invalid={Boolean(formError && monthlyPlan.error)}
-                        onChange={(event) => setMonthlyRepeat({ ...monthlyRepeat, count: event.target.value })} />
+                    {repeatOptions.endType === "count" ? <label className={styles.formField}>
+                      <span className={styles.formLabel}>Number of payments</span>
+                      <input type="number" className={styles.formInput} min="1" max={MAX_REPEAT_ENTRIES} step="1" inputMode="numeric" value={repeatOptions.count}
+                        aria-describedby={repeatPlan.error ? undefined : "repeat-help"} aria-invalid={Boolean(formError && repeatPlan.error)}
+                        onChange={(event) => setRepeatOptions({ ...repeatOptions, count: event.target.value })} />
                     </label> : <label className={styles.formField}>
                       <span className={styles.formLabel}>End date</span>
-                      <input type="date" className={styles.formInput} min={startDate || undefined} value={monthlyRepeat.endDate}
-                        aria-describedby={monthlyPlan.error ? undefined : "monthly-repeat-help"} aria-invalid={Boolean(formError && monthlyPlan.error)}
-                        onChange={(event) => setMonthlyRepeat({ ...monthlyRepeat, endDate: event.target.value })} />
+                      <input type="date" className={styles.formInput} min={startDate || undefined} value={repeatOptions.endDate}
+                        aria-describedby={repeatPlan.error ? undefined : "repeat-help"} aria-invalid={Boolean(formError && repeatPlan.error)}
+                        onChange={(event) => setRepeatOptions({ ...repeatOptions, endDate: event.target.value })} />
                     </label>}
                   </div>
-                  {!monthlyPlan.error && <p id="monthly-repeat-help" className={styles.formHelp} aria-live="polite">
-                    {`${monthlyPlan.dates.length} monthly ${monthlyPlan.dates.length === 1 ? "item" : "items"} · ${formatDate(monthlyPlan.dates[0])}–${formatDate(monthlyPlan.dates.at(-1))} (first included)`}
+                  {!repeatPlan.error && <p id="repeat-help" className={styles.formHelp} aria-live="polite">
+                    {`${repeatPlan.dates.length} ${repeatPlan.dates.length === 1 ? "payment" : "payments"} · ${formatDate(repeatPlan.dates[0])}`}
+                    {repeatPlan.dates.length > 1 && ` to ${formatDate(repeatPlan.dates.at(-1))}`}
+                    {" (first included)"}
                   </p>}
                 </>}
               </>}
@@ -1054,7 +1065,8 @@ export default function Accounts() {
             onClick={() => submitAccountForm(editingId)}
             disabled={formSubmitting || formUncertain}
           >
-            {formSubmitting ? (editingId !== null ? "Saving…" : "Adding…") : editingId !== null ? "Save changes" : "Add item"}
+            {formSubmitting ? (editingId !== null ? "Saving…" : "Adding…")
+              : editingSeries ? "Save series" : editingId !== null ? "Save changes" : "Add item"}
           </button>
           <button
             type="button"
@@ -1147,25 +1159,25 @@ export default function Accounts() {
             <span className={styles.mobileIcon} aria-hidden="true">✎</span>
             <span className={styles.buttonLabel}>Edit</span>
           </button>
+          {item.series_id && <button type="button" className={styles.actionButton} onClick={() => startEdit(item, true)}>
+            Edit series
+          </button>}
           <button type="button" className={styles.deleteButton} onClick={() => handleDelete(item.id)}>
             <span className={styles.mobileIcon} aria-hidden="true">⌫</span>
             <span className={styles.buttonLabel}>{pendingAction === `delete:${getTableName(activeTab)}:${item.id}` ? "Deleting…" : "Delete"}</span>
           </button>
         </div>
-        {canRevealMeta && isMetaExpanded ? (
+        {canRevealMeta && isMetaExpanded && options.completeAction ? (
           <div className={styles.itemDetail}>
-            <strong className={styles.itemDetailTitle}>{options.title}</strong>
-            <span className={styles.itemDetailText}>{options.meta}</span>
-            {options.completeAction ? (
-              <button
-                type="button"
-                className={styles.completeButton}
-                onClick={() => handleComplete(options.completeAction.table, item.id)}
-                disabled={isCompleting}
-              >
+            <form className={styles.completion} onSubmit={(event) => {
+              event.preventDefault();
+              handleComplete(options.completeAction.table, item.id, options.completeAction.scope, new FormData(event.currentTarget).get("account"));
+            }}>
+              <PaymentAccount name="account" income={options.completeAction.table === "expectedMoney"} accounts={data.currentMoney} disabled={isCompleting} />
+              <button type="submit" className={styles.completeButton} disabled={isCompleting}>
                 {isCompleting ? `${options.completeAction.label}...` : options.completeAction.label}
               </button>
-            ) : null}
+            </form>
           </div>
         ) : null}
       </article>
@@ -1259,7 +1271,7 @@ export default function Accounts() {
             <dl className={styles.savingsBreakdown}>
               <div><dt>Gold</dt><dd>${formatMoney((metals.values.gold_24k || 0) + (metals.values.gold_21k || 0))}</dd></div>
               <div><dt>Silver</dt><dd>${formatMoney(metals.values.silver || 0)}</dd></div>
-              <div><dt>Cash</dt><dd>${formatMoney(cashSavingsAmount)}</dd></div>
+              <div><dt>Cash</dt><dd>${formatMoney(cashSavingsAmount, 2)}</dd></div>
             </dl>
           </section>
           <section className={`${styles.planMetricCard} ${styles.projectedSavingsCard}`} aria-labelledby="expected-savings-title">
@@ -1463,99 +1475,20 @@ export default function Accounts() {
         "pay_date",
         (item) => ({
           title: item.source,
-          meta: joinParts(formatDate(item.pay_date), item.notes),
+          meta: joinParts(
+            formatDate(item.pay_date),
+            getPayableScope(item) === "business" ? "Business" : EXPENSE_GROUP_LABELS[getPayableExpenseGroup(item)],
+            item.notes
+          ),
           detailId: `payables:${item.id}`,
           canShift: true,
           completeAction: {
             table: "payables",
             label: "Paid",
+            scope: getPayableScope(item),
           },
         }),
         "payables"
-      );
-    }
-
-    if (activeTab === "recurring") {
-      return (
-        <div className={styles.groupList}>
-          {recurringTypes.map((type) => (
-            <section key={type} className={styles.groupCard}>
-              <div className={styles.groupHeader}>
-                <h3 className={styles.groupTitle}>
-                  {type} · ${formatMoney(recurringByType[type].reduce((sum, item) => sum + (item.amount || 0), 0))}/mo
-                </h3>
-              </div>
-
-              <div className={styles.groupRows}>
-                {recurringByType[type]
-                  .filter((item) => item.id !== editingId)
-                  .map((item) => {
-                    const nextDue = getNextMonthlyPaymentDate(item.last_paid_date);
-                    const isDue = nextDue && nextDue <= today;
-                    const isPaid = Boolean(nextDue && nextDue > today);
-                    const saving = payingIds.includes(item.id);
-                    return (
-                      <article key={item.id} className={`${styles.groupRow} ${styles.recurringRow}`}>
-                        <div className={`${styles.itemMain} ${styles.paymentMain}`}>
-                          <label className={styles.paymentToggle}>
-                            <input
-                              type="checkbox"
-                              checked={isPaid}
-                              disabled={saving}
-                              aria-label={`Mark ${item.target} ${isPaid ? "unpaid" : "paid"}`}
-                              onChange={(event) => handleRecurringPaid(item.id, event.target.checked)}
-                            />
-                          </label>
-                          <div className={styles.paymentDetails}>
-                            <span className={styles.itemTitle}>{item.target}</span>
-                            {nextDue && (
-                              <p
-                                className={`${styles.paymentDate} ${isDue ? styles.paymentDue : ""}`}
-                                title={`Last paid ${formatDate(item.last_paid_date)}`}
-                                aria-live="polite"
-                              >
-                                {nextDue < today ? "Overdue · " : nextDue === today ? "Due today · " : "Next due "}
-                                <time dateTime={nextDue}>{formatDate(nextDue)}</time>
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <strong className={styles.itemAmount}>${formatMoney(item.amount || 0)}</strong>
-                        <div className={`${styles.rowActions} ${styles.paymentActions}`}>
-                          <button
-                            type="button"
-                            className={styles.actionButton}
-                            disabled={saving}
-                            aria-label={`Edit ${item.target}`}
-                            onClick={() => startEdit(item)}
-                          >
-                            <span className={styles.mobileIcon} aria-hidden="true">✎</span>
-                            <span className={styles.buttonLabel}>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.deleteButton}
-                            disabled={saving}
-                            aria-label={`Delete ${item.target}`}
-                            onClick={() => handleDelete(item.id)}
-                          >
-                            <span className={styles.mobileIcon} aria-hidden="true">⌫</span>
-                            <span className={styles.buttonLabel}>{pendingAction === `delete:recurring:${item.id}` ? "Deleting…" : "Delete"}</span>
-                          </button>
-                        </div>
-                        {paymentErrors[item.id] && (
-                          <p className={styles.paymentError} role="alert">{paymentErrors[item.id]}</p>
-                        )}
-                      </article>
-                    );
-                  })}
-                {recurringByType[type].length === 0 && (
-                  <div className={styles.emptyState}>No items.</div>
-                )}
-              </div>
-            </section>
-          ))}
-        </div>
       );
     }
 
@@ -1571,50 +1504,88 @@ export default function Accounts() {
 
         <div className={styles.savingsAccountsGrid}>
           <section className={styles.groupCard}>
-            <div className={styles.groupHeader}>
-              <div className={styles.itemMain}>
-                <h3 className={styles.groupTitle}>Current cash savings</h3>
-              </div>
-              {cashSavingsEditing ? (
-                <MoneyInput
-                  type="number"
-                  className={styles.inlineInput}
-                  min="0"
-                  step="0.01"
-                  aria-label="Current cash savings balance"
-                  value={cashSavingsForm || ""}
-                  onChange={(event) => setCashSavingsForm(parseFloat(event.target.value) || 0)}
-                />
-              ) : (
-                <strong className={styles.itemAmount}>${formatMoney(cashSavingsAmount)}</strong>
-              )}
-            </div>
-
-            <div className={styles.cardActions}>
-              {!cashSavingsEditing ? (
-                <button
-                  type="button"
-                  className={styles.actionButton}
-                  onClick={() => setCashSavingsEditing(true)}
-                >
-                  Edit cash savings
-                </button>
-              ) : (
+            <h3>
+              <button
+                type="button"
+                className={styles.monthGroupButton}
+                aria-expanded={cashSavingsExpanded}
+                aria-controls="cash-savings-locations"
+                onClick={() => setCashSavingsExpanded((expanded) => !expanded)}
+              >
+                <span className={styles.monthGroupTitle}>Current cash savings</span>
+                <span className={styles.monthGroupAmount}>${formatMoney(cashSavingsAmount, 2)}</span>
+                <span className={styles.monthGroupChevron} aria-hidden="true"><AppIcon name="chevron" size={18} /></span>
+              </button>
+            </h3>
+            <div id="cash-savings-locations" hidden={!cashSavingsExpanded}>
+              {cashSavingsDraft === null ? (
                 <>
-                  <button type="button" className={styles.actionButton} onClick={handleCashSavingsUpdate}>
-                    {pendingAction === "cash-savings" ? "Saving…" : "Save cash savings"}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.actionButton}
-                    onClick={() => {
-                      setCashSavingsEditing(false);
-                      setCashSavingsForm(cashSavingsAmount);
-                    }}
-                  >
-                    Cancel
+                  <dl className={styles.cashLocations}>
+                    {cashSavingsLocations.map(({ location, amount }) => (
+                      <div className={styles.cashLocation} key={location}>
+                        <dt>{location}</dt>
+                        <dd className={styles.itemAmount}>${formatMoney(amount, 2)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <button type="button" className={styles.actionButton} onClick={startCashSavingsEdit}>
+                    {cashSavingsLocations.length ? "Edit cash savings" : "Add location"}
                   </button>
                 </>
+              ) : (
+                <form onSubmit={handleCashSavingsUpdate}>
+                  <fieldset className={styles.actionFields} disabled={pendingAction === "cash-savings"}>
+                    {cashSavingsDraft.map(({ key, location, amount }, index) => (
+                      <div className={styles.cashLocationFields} key={key}>
+                        <label className={styles.formField}>
+                          <span className={styles.formLabel}>Location</span>
+                          <input
+                            type="text"
+                            className={styles.formInput}
+                            value={location}
+                            required
+                            onChange={(event) => updateCashLocation(key, { location: event.target.value })}
+                          />
+                        </label>
+                        <label className={styles.formField}>
+                          <span className={styles.formLabel}>Amount (USD)</span>
+                          <MoneyInput
+                            type="number"
+                            inputMode="decimal"
+                            className={styles.formInput}
+                            min="0"
+                            step="0.01"
+                            value={amount}
+                            required
+                            onChange={(event) => updateCashLocation(key, { amount: event.target.value })}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className={styles.deleteButton}
+                          aria-label={`Remove location ${index + 1}`}
+                          onClick={() => setCashSavingsDraft((draft) => draft.filter((row) => row.key !== key))}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <div className={styles.formActions}>
+                      <button type="button" className={styles.actionButton} onClick={() => {
+                        const location = newCashLocation();
+                        setCashSavingsDraft((draft) => [...draft, location]);
+                      }}>
+                        Add location
+                      </button>
+                      <button type="submit" className={styles.primaryButton} disabled={amountsHidden}>
+                        {pendingAction === "cash-savings" ? "Saving…" : "Save cash savings"}
+                      </button>
+                      <button type="button" className={styles.actionButton} onClick={() => setCashSavingsDraft(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </fieldset>
+                </form>
               )}
             </div>
           </section>
@@ -1862,10 +1833,10 @@ export default function Accounts() {
   const activeDataKeys = activeTab === "metals" ? ["metals", "savings"] : ["accounts"];
   const activeDataFailed = activeDataKeys.some((key) => Boolean(loadErrors[key]));
   const activeDataReady = !activeDataFailed && activeDataKeys.every((key) => loadedData[key]);
-  const displayLoadedAmount = (value, key, suffix = "") => loadErrors[key] ? "Unavailable"
-    : loadedData[key] ? `$${formatMoney(value)}${suffix}` : "Loading…";
+  const displayLoadedAmount = (value, key) => loadErrors[key] ? "Unavailable"
+    : loadedData[key] ? `$${formatMoney(value)}` : "Loading…";
   const canAdd = activeTab !== "metals";
-  const overviewAmounts = { current: summary.cash, expected: summary.expected, payables: summary.owe, recurring: summary.monthly, metals: summary.longTermSavings };
+  const overviewAmounts = { current: summary.cash, expected: summary.expected, payables: summary.owe, metals: summary.longTermSavings };
 
   return (
     <main className={styles.container}>
@@ -1880,47 +1851,43 @@ export default function Accounts() {
         <p>{actionError}</p>
         <button type="button" className={styles.secondaryButton} onClick={() => setActionError("")}>Dismiss</button>
       </div>}
-      <div className={styles.header}>
+      {activeTab && <div className={styles.header}>
         <div className={styles.summaryGrid}>
-          <div className={styles.summaryCard}>
+          <div className={styles.summaryCard} data-kind="cash">
             <span className={styles.summaryLabel}>Cash</span>
             <strong>{displayLoadedAmount(summary.cash, "accounts")}</strong>
           </div>
-          <div className={styles.summaryCard}>
+          <div className={styles.summaryCard} data-kind="expected">
             <span className={styles.summaryLabel}>Expected</span>
             <strong>{displayLoadedAmount(summary.expected, "accounts")}</strong>
           </div>
-          <div className={styles.summaryCard}>
+          <div className={styles.summaryCard} data-kind="savings">
             <span className={styles.summaryLabel}>Savings</span>
             <strong>{displayLoadedAmount(summary.longTermSavings, "metals")}</strong>
           </div>
-          <div className={styles.summaryCard}>
+          <div className={styles.summaryCard} data-kind="payables">
             <span className={styles.summaryLabel}>Payables</span>
             <strong>{displayLoadedAmount(summary.owe, "accounts")}</strong>
           </div>
         </div>
-      </div>
+      </div>}
 
       {!activeTab && <nav ref={overviewRef} className={styles.overview} aria-label="Money areas">
         {tabs.map((tab) => (
-          <button key={tab.id} data-area={tab.id} type="button" aria-label={tab.name} className={styles.overviewRow}
+          <button key={tab.id} data-area={tab.id} type="button" aria-label={tab.name} aria-describedby={`amount-${tab.id}`} className={styles.overviewRow}
             disabled={formSubmitting || Boolean(pendingAction)} onClick={() => selectTab(tab.id)}>
             <span className={styles.areaIcon}><AppIcon name={tab.icon} /></span>
             <span className={styles.areaText}><strong>{tab.name}</strong><span>{tab.description}</span></span>
-            <span className={styles.areaAmount}>{displayLoadedAmount(overviewAmounts[tab.id] || 0, tab.id === "metals" ? "metals" : "accounts", tab.id === "recurring" ? "/mo" : "")}</span>
-            <AppIcon name="chevron" size={18} />
+            <span id={`amount-${tab.id}`} className={styles.areaAmount}>{displayLoadedAmount(overviewAmounts[tab.id] || 0, tab.id === "metals" ? "metals" : "accounts")}</span>
+            <span className={styles.areaChevron}><AppIcon name="chevron" size={15} strokeWidth={2.4} /></span>
           </button>
         ))}
       </nav>}
       {activeTab && <button type="button" className={styles.backButton} disabled={formSubmitting || Boolean(pendingAction)} onClick={() => selectTab(null)}>← Money overview</button>}
 
-      {activeTab && <section className={styles.section}>
+      {activeTab && <section className={styles.section} data-area={activeTab}>
         <div className={styles.sectionHeader}>
           <h2 ref={detailHeadingRef} tabIndex={-1} className={styles.sectionTitle}>{activeTabMeta?.name}</h2>
-
-          {activeTab === "recurring" && activeDataReady && (
-            <p className={styles.sectionTotal}>Total · ${formatMoney(summary.monthly)}/mo</p>
-          )}
 
           {canAdd && activeDataReady && (
             <button

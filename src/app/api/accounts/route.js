@@ -1,14 +1,17 @@
 import { NextResponse } from 'next/server';
 import { isAuthenticated } from '@/lib/auth';
-import { createAccountsPost, validateExpectedPlan } from '@/lib/account-series';
+import { buildAccountSeriesPlan, createAccountsPost, hasRepeatSchedule, isValidPayableExpenseGroup, isValidPayableScope, validateExpectedPlan } from '@/lib/account-series';
+import { updateAccountSeries } from '@/lib/account-series-edit';
+import { MAX_REPEAT_ENTRIES } from '@/lib/monthly-series';
 import {
+  getDb,
   getAllCurrentMoney,
   addCurrentMoney,
   updateCurrentMoney,
   deleteCurrentMoney,
   getAllExpectedMoney,
   addExpectedMoney,
-  addMonthlyAccountSeries,
+  addAccountSeries,
   updateExpectedMoney,
   deleteExpectedMoney,
   getAllPayables,
@@ -57,7 +60,7 @@ export async function GET() {
 
 // POST - add new item to any table
 export const POST = createAccountsPost({
-  isAuthenticated, addMonthlyAccountSeries, addCurrentMoney, addExpectedMoney, addPayable, addRecurring, addProject,
+  isAuthenticated, addAccountSeries, addCurrentMoney, addExpectedMoney, addPayable, addRecurring, addProject,
 });
 
 // PUT - update item in any table
@@ -68,10 +71,42 @@ export async function PUT(request) {
 
   try {
     const body = await request.json();
-    const { table, id, ...data } = body;
+    const { action, table, id, ...data } = body;
 
-    if (data.monthly_repeat !== null && data.monthly_repeat !== undefined) {
-      return NextResponse.json({ error: 'Monthly repeat is available when adding a new entry only.' }, { status: 400 });
+    if (action === 'edit_series') {
+      const { series_id, series_item_ids } = data;
+      if (!['expectedMoney', 'payables'].includes(table)
+        || typeof series_id !== 'string' || !/^[a-zA-Z0-9:_-]{1,80}$/.test(series_id)
+        || !Array.isArray(series_item_ids) || !series_item_ids.length || series_item_ids.length > MAX_REPEAT_ENTRIES
+        || series_item_ids.some((itemId) => !Number.isSafeInteger(itemId) || itemId < 1)
+        || new Set(series_item_ids).size !== series_item_ids.length) {
+        return NextResponse.json({ error: 'Choose a valid series.' }, { status: 400 });
+      }
+      let plan;
+      try {
+        plan = buildAccountSeriesPlan(table, data, { keepDates: !hasRepeatSchedule(data) });
+      } catch (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      const result = await updateAccountSeries(getDb(), series_id, plan, series_item_ids);
+      if (!result) return NextResponse.json({ error: 'No remaining entries in this series.' }, { status: 404 });
+      if (result.conflict) return NextResponse.json({ error: result.conflict }, { status: 409 });
+      return NextResponse.json({
+        success: true,
+        updated_count: result.updatedCount,
+        created_count: result.createdCount,
+        removed_count: result.removedCount,
+      });
+    }
+
+    if (hasRepeatSchedule(data)) {
+      return NextResponse.json({ error: 'Repeat is available when adding a new entry only.' }, { status: 400 });
+    }
+    if (table === 'payables' && !isValidPayableExpenseGroup(data.expense_group)) {
+      return NextResponse.json({ error: 'Choose Usual, Luxury, or Charity.' }, { status: 400 });
+    }
+    if (table === 'payables' && !isValidPayableScope(data.scope)) {
+      return NextResponse.json({ error: 'Choose Personal or Business.' }, { status: 400 });
     }
 
     const normalizedData = table === 'expectedMoney' ? validateExpectedPlan(data) : data;
@@ -158,19 +193,22 @@ export async function PATCH(request) {
   }
 
   try {
-    const { action, table, id, direction, date, scope } = await request.json();
+    const { action, table, id, direction, date, scope, account_id } = await request.json();
 
     if (!table || !id) {
       return NextResponse.json({ error: 'Missing table or id' }, { status: 400 });
     }
 
     if (action === 'complete') {
+      if (account_id != null && (!Number.isSafeInteger(account_id) || account_id <= 0)) {
+        return NextResponse.json({ error: 'Choose a valid payment account.' }, { status: 400 });
+      }
       switch (table) {
         case 'expectedMoney':
-          await completeExpectedMoney(Number(id), { date, scope });
+          await completeExpectedMoney(Number(id), { date, scope, account_id });
           break;
         case 'payables':
-          await completePayable(Number(id), { date, scope });
+          await completePayable(Number(id), { date, scope, account_id });
           break;
         default:
           return NextResponse.json({ error: 'Invalid completion table' }, { status: 400 });

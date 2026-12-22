@@ -1,5 +1,8 @@
 import * as XLSX from 'xlsx';
+import { parseCashSavingsLocations } from './cash-savings.mjs';
 import { isValidDateOnly } from './date.js';
+import { EXPENSE_GROUPS } from './transaction-entry.js';
+import { readPaymentAccounts, readWorkbookAccountRows } from './workbook-accounts.mjs';
 
 import { normalizeExpenseGroup, normalizeScope, runSql, runWithoutAudit } from './db.js';
 
@@ -28,6 +31,7 @@ function getSheetData(workbook, sheetName) {
 }
 
 async function resetImportTarget() {
+  // Keep audit IDs increasing so an old Settings tab cannot undo a new action.
   const statements = [
     'DELETE FROM audit_log',
     'DELETE FROM budgets',
@@ -106,8 +110,7 @@ async function resetImportTarget() {
         'recurring',
         'gym_payments',
         'gym_sessions',
-        'reminders',
-        'audit_log'
+        'reminders'
       )
     `,
   ];
@@ -119,13 +122,23 @@ async function resetImportTarget() {
 
 export async function importWorkbookBuffer(buffer) {
   const workbook = XLSX.read(buffer, { type: 'buffer' });
+  const cashSavingsLocationRows = getSheetData(workbook, 'Cash Savings Locations');
+  const cashSavings = cashSavingsLocationRows.length
+    ? parseCashSavingsLocations(cashSavingsLocationRows.map(({ Location, Amount }) => ({ location: Location, amount: Amount })))
+    : null;
   const transactions = getSheetData(workbook, 'Transactions');
+  const currentMoney = readPaymentAccounts(getSheetData(workbook, 'Current Money'), transactions);
   for (const item of transactions) {
     const group = item['Expense group'] ?? '';
-    if ((item.Type || 'expense') === 'expense' && normalizeScope(item.Scope) === 'personal' && group !== '' && !['usual', 'luxury', 'charity'].includes(group)) {
+    if ((item.Type || 'expense') === 'expense' && normalizeScope(item.Scope) === 'personal' && group !== '' && !EXPENSE_GROUPS.includes(group)) {
       throw new Error('Expense group must be usual, luxury, or charity.');
     }
   }
+  const { expectedMoney, payables, independentSavings, hasExplicitSavings } = readWorkbookAccountRows({
+    expectedRows: getSheetData(workbook, 'Expected Money'),
+    payableRows: getSheetData(workbook, 'Payables'),
+    savingsRows: getSheetData(workbook, 'Saving Plan'),
+  });
 
   const summary = {
     backupPath: null,
@@ -147,14 +160,25 @@ export async function importWorkbookBuffer(buffer) {
   await runWithoutAudit(async () => {
     await resetImportTarget();
 
+    for (const item of currentMoney) {
+      await runSql(
+        `
+          INSERT INTO current_money (id, location, amount, notes)
+          VALUES (?, ?, ?, ?)
+        `,
+        [item.accountId, item.Location || 'Unknown', parseFloat(item.Amount) || 0, item.Notes || null]
+      );
+    }
+    summary.imported.currentMoney = currentMoney.length;
+
     for (const item of transactions) {
       const type = item.Type || 'expense';
       const amount = parseFloat(item.Amount) || 0;
 
       await runSql(
         `
-          INSERT INTO transactions (date, category, type, scope, expense_group, amount, notes)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO transactions (date, category, type, scope, expense_group, amount, notes, account_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `,
         [
           item.Date || new Date().toISOString().slice(0, 10),
@@ -164,46 +188,22 @@ export async function importWorkbookBuffer(buffer) {
           normalizeExpenseGroup(type, item['Expense group'] || undefined, item.Scope),
           amount,
           item.Notes || null,
+          item.accountId,
         ]
       );
     }
     summary.imported.transactions = transactions.length;
 
-    const savingsPlanRows = getSheetData(workbook, 'Saving Plan');
-    const hasIndependentSavingsPlan = savingsPlanRows.some(
-      (row) => String(row.Source || '').trim() && Number(row.Amount) > 0
-    );
-    for (const item of savingsPlanRows) {
-      const source = String(item.Source || '').trim();
-      const amount = Number(item.Amount);
-      if (!source || !Number.isFinite(amount) || amount <= 0) continue;
-
+    for (const { source, plannedDate, amount, notes } of independentSavings) {
       await runSql(
         `
           INSERT INTO savings_plan_items (source, planned_date, amount, notes)
           VALUES (?, ?, ?, ?)
         `,
-        [
-          source,
-          item['Planned Date'] ? String(item['Planned Date']) : null,
-          amount,
-          item.Notes || null,
-        ]
+        [source, plannedDate, amount, notes]
       );
       summary.imported.savingsPlan += 1;
     }
-
-    const currentMoney = getSheetData(workbook, 'Current Money');
-    for (const item of currentMoney) {
-      await runSql(
-        `
-          INSERT INTO current_money (location, amount, notes)
-          VALUES (?, ?, ?)
-        `,
-        [item.Location || 'Unknown', parseFloat(item.Amount) || 0, item.Notes || null]
-      );
-    }
-    summary.imported.currentMoney = currentMoney.length;
 
     const projects = getSheetData(workbook, 'Projects');
     for (const [index, item] of projects.entries()) {
@@ -227,30 +227,24 @@ export async function importWorkbookBuffer(buffer) {
       summary.imported.projects += 1;
     }
 
-    const expectedMoney = getSheetData(workbook, 'Expected Money');
-    for (const item of expectedMoney) {
+    for (const { item, seriesId, seriesFrequency, linkedSavings } of expectedMoney) {
       const amount = parseFloat(item.Amount) || 0;
+      const source = item.Source || 'Unknown';
+      const date = item['Expected Date'] || new Date().toISOString().slice(0, 10);
+      const notes = item.Notes || null;
       const plannedSaveAmount = Number(item['Planned Save']);
       const expectedResult = await runSql(
         `
-          INSERT INTO expected_money (source, expected_date, amount, planned_save_amount, notes)
-          VALUES (?, ?, ?, ?, ?)
+          INSERT INTO expected_money (source, expected_date, amount, notes, series_id, series_frequency)
+          VALUES (?, ?, ?, ?, ?, ?)
         `,
-        [
-          item.Source || 'Unknown',
-          item['Expected Date'] || new Date().toISOString().slice(0, 10),
-          amount,
-          0,
-          item.Notes || null,
-        ]
+        [source, date, amount, notes, seriesId, seriesFrequency]
       );
 
-      if (
-        !hasIndependentSavingsPlan &&
-        Number.isFinite(plannedSaveAmount) &&
-        plannedSaveAmount > 0 &&
-        plannedSaveAmount <= amount
-      ) {
+      const savings = linkedSavings ?? (!hasExplicitSavings && Number.isFinite(plannedSaveAmount) && plannedSaveAmount > 0 && plannedSaveAmount <= amount
+        ? { source, plannedDate: date, amount: plannedSaveAmount, notes }
+        : null);
+      if (savings) {
         await runSql(
           `
             INSERT INTO savings_plan_items (
@@ -264,10 +258,10 @@ export async function importWorkbookBuffer(buffer) {
           `,
           [
             expectedResult.lastInsertRowid,
-            item.Source || 'Unknown',
-            item['Expected Date'] || new Date().toISOString().slice(0, 10),
-            plannedSaveAmount,
-            item.Notes || null,
+            savings.source,
+            savings.plannedDate,
+            savings.amount,
+            savings.notes,
           ]
         );
         summary.imported.savingsPlan += 1;
@@ -275,18 +269,21 @@ export async function importWorkbookBuffer(buffer) {
     }
     summary.imported.expectedMoney = expectedMoney.length;
 
-    const payables = getSheetData(workbook, 'Payables');
-    for (const item of payables) {
+    for (const { item, expenseGroup, scope, seriesId, seriesFrequency } of payables) {
       await runSql(
         `
-          INSERT INTO payables (source, pay_date, amount, notes)
-          VALUES (?, ?, ?, ?)
+          INSERT INTO payables (source, pay_date, amount, notes, expense_group, scope, series_id, series_frequency)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `,
         [
           item['Pay To'] || 'Unknown',
           item['Due Date'] || new Date().toISOString().slice(0, 10),
           parseFloat(item.Amount) || 0,
           item.Notes || null,
+          expenseGroup,
+          scope,
+          seriesId,
+          seriesFrequency,
         ]
       );
     }
@@ -360,18 +357,20 @@ export async function importWorkbookBuffer(buffer) {
     const cashSavingsRow = longTermSavingsRows.find((row) =>
       ['Current cash savings', 'Cash savings'].includes(row.Account)
     );
-    if (aubPensionRow || cashSavingsRow) {
+    if (aubPensionRow || cashSavingsRow || cashSavings) {
       await runSql(
         `
           UPDATE long_term_savings
           SET aub_pension_amount = ?,
               cash_savings_amount = ?,
+              cash_savings_locations = ?,
               updated_at = CURRENT_TIMESTAMP
           WHERE id = 1
         `,
         [
           parseFloat(aubPensionRow?.Amount) || 0,
-          parseFloat(cashSavingsRow?.Amount) || 0,
+          cashSavings?.total ?? (parseFloat(cashSavingsRow?.Amount) || 0),
+          cashSavings ? JSON.stringify(cashSavings.locations) : null,
         ]
       );
     }

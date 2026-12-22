@@ -1,3 +1,5 @@
+import { EXPENSE_GROUPS, getExpenseGroup } from './transaction-entry.js';
+
 const SCOPES = new Set(['all', 'personal', 'business']);
 
 function daysInMonth(year, month) {
@@ -66,9 +68,10 @@ export function buildSavingsProjection({ today, savings = {}, metals = {}, planI
   };
 }
 
-export function buildStatistics({ transactions = [], month, scope = 'all', today, savings, metals, planItems }) {
+export function buildStatistics({ transactions = [], month, scope = 'all', expenseGroup = 'all', today, savings, metals, planItems }) {
   if (!isValidDate(today)) throw new RangeError('A valid current date is required');
   if (!SCOPES.has(scope)) throw new RangeError('Invalid scope');
+  if (expenseGroup !== 'all' && (!EXPENSE_GROUPS.includes(expenseGroup) || scope === 'business')) throw new RangeError('Invalid expense type');
   const currentMonth = today.slice(0, 7);
   if (month && (!isValidMonth(month) || month > currentMonth)) throw new RangeError('Invalid month');
 
@@ -84,9 +87,14 @@ export function buildStatistics({ transactions = [], month, scope = 'all', today
   const chartMonths = Array.from({ length: monthCount }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`);
   const currentYearMonths = Array.from({ length: Number(today.slice(5, 7)) }, (_, index) => `${today.slice(0, 4)}-${String(index + 1).padStart(2, '0')}`);
   const availableMonths = [...new Set([...recordedMonths, ...currentYearMonths, ...chartMonths])].sort().reverse();
-  const expenses = recorded.filter((row) => row.type === 'expense' &&
+  const scopedExpenses = recorded.filter((row) => row.type === 'expense' &&
     (scope === 'all' || (row.scope === 'business' ? 'business' : 'personal') === scope)
   );
+  const expenseGroups = EXPENSE_GROUPS.map((group) => {
+    const rows = scopedExpenses.filter((row) => row.date.startsWith(selectedMonth) && getExpenseGroup(row) === group);
+    return { group, total: sumAmounts(rows), count: rows.length };
+  });
+  const expenses = scopedExpenses.filter((row) => expenseGroup === 'all' || getExpenseGroup(row) === expenseGroup);
   const selected = expenses.filter((row) => row.date.slice(0, 7) === selectedMonth);
   const isPartial = selectedMonth === currentMonth;
   const priorMonth = previousMonth(selectedMonth);
@@ -103,10 +111,16 @@ export function buildStatistics({ transactions = [], month, scope = 'all', today
     monthlyTotals.set(key, (monthlyTotals.get(key) || 0) + cents(row.amount));
   }
 
+  const expenseRows = [...selected]
+    .sort((left, right) => Number(right.amount) - Number(left.amount) || right.date.localeCompare(left.date) || Number(right.id || 0) - Number(left.id || 0))
+    .map((row) => ({ id: row.id, date: row.date, label: row.notes?.trim() || row.category || 'Expense', amount: rounded(Number(row.amount)), scope: row.scope === 'business' ? 'business' : 'personal', expense_group: getExpenseGroup(row) }));
+
   return {
     asOf: today,
     month: selectedMonth,
     scope,
+    expenseGroup,
+    expenseGroups,
     year,
     availableMonths,
     period: { start: `${selectedMonth}-01`, end: isPartial ? today : lastDate(selectedMonth), isPartial },
@@ -120,9 +134,8 @@ export function buildStatistics({ transactions = [], month, scope = 'all', today
       percent: priorTotal > 0 ? (total - priorTotal) / priorTotal * 100 : null,
     },
     monthly: chartMonths.map((value) => ({ month: value, total: (monthlyTotals.get(value) || 0) / 100, isPartial: value === currentMonth })),
-    largest: selected.filter((row) => Number(row.amount) >= 200)
-      .sort((left, right) => Number(right.amount) - Number(left.amount) || right.date.localeCompare(left.date) || Number(right.id || 0) - Number(left.id || 0))
-      .map((row) => ({ id: row.id, date: row.date, label: row.notes?.trim() || row.category || 'Expense', amount: rounded(Number(row.amount)), scope: row.scope === 'business' ? 'business' : 'personal' })),
+    largest: expenseRows.filter((row) => row.amount >= 200),
+    expenses: expenseGroup === 'all' ? [] : expenseRows,
     savings: buildSavingsProjection({ today, savings, metals, planItems }),
   };
 }

@@ -1,110 +1,166 @@
 .container { min-height: 100vh; max-width: var(--app-max-width); margin: 0 auto; padding: var(--page-top-space) var(--page-gutter) var(--page-bottom-space); }
 .loading { display: grid; place-items: center; min-height: 100vh; }
-.spinner { width: 32px; height: 32px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
+.spinner { width: 28px; height: 28px; border: 2.5px solid var(--fill-strong); border-top-color: var(--label-2); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.header { margin-bottom: 20px; }
-.summaryGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; }
-.summaryCard { display: grid; gap: 5px; padding: 14px 16px; background: var(--card-bg); min-width: 0; }
-.summaryCard strong { font-size: 1.12rem; font-weight: 600; overflow-wrap: anywhere; }
-.summaryLabel { color: var(--text-muted); font-size: .8rem; font-weight: 500; }
-.section { display: grid; gap: 16px; }
-.sectionHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-.sectionTitle { font-size: 1.12rem; font-weight: 600; }
-.sectionTotal { color: var(--text-primary); font-size: 1.05rem; font-weight: 600; }
-.primaryButton, .secondaryButton, .actionButton, .deleteButton, .iconButton, .completeButton { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 13px; background: var(--card-solid); color: var(--text-secondary); font-size: .875rem; font-weight: 500; }
-.primaryButton { border-color: transparent; background: var(--primary); color: var(--on-primary); }
-.primaryButton:disabled { opacity: .5; }
-.deleteButton { color: var(--danger); }
-.completeButton { background: var(--primary-light); border-color: var(--border); color: var(--primary-strong); }
-.iconButton { width: 44px; min-width: 44px; padding: 0; font-size: 1rem; }
-.formCard, .metalsCard, .groupCard, .itemCard, .planMetricCard { background: var(--card-bg); border: 1px solid var(--border); border-radius: 18px; min-width: 0; }
-.formCard { display: grid; gap: 12px; padding: 16px; scroll-margin-top: 16px; }
+
+/* ── Balances ── */
+.header { margin-bottom: 22px; }
+.summaryGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--radius-group); background: var(--group); overflow: hidden; }
+.summaryCard { display: grid; gap: 2px; min-width: 0; padding: 12px 16px 14px; }
+.summaryCard:nth-child(odd) { border-right: .5px solid var(--separator); }
+.summaryCard:nth-child(-n+2) { border-bottom: .5px solid var(--separator); }
+.summaryLabel { color: var(--label-2); font-size: 13px; }
+.summaryCard strong { font-family: var(--font-rounded); font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; }
+
+/* ── Areas: a Settings-style list ── */
+.overview { padding-left: 16px; border-radius: var(--radius-group); background: var(--group); }
+.overviewRow { --area: var(--label-2); display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; min-height: 78px; padding: 12px 14px 8px 0; border: 0; background: transparent; color: var(--label); text-align: left; }
+.overviewRow + .overviewRow { background: linear-gradient(var(--separator), var(--separator)) 50px 0 / calc(100% - 50px) 1px no-repeat; }
+.overviewRow[data-area="current"] { --area: var(--tint); }
+.overviewRow[data-area="expected"] { --area: var(--teal); }
+.overviewRow[data-area="payables"] { --area: var(--red); }
+.overviewRow[data-area="metals"] { --area: var(--leaf); }
+.overviewRow:disabled { opacity: .5; }
+.areaIcon { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 11px; color: #fff; background: var(--area); }
+.areaIcon svg { width: 19px; height: 19px; }
+.areaText { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.areaText strong { color: var(--label); font-size: 17px; font-weight: 550; }
+.areaText span { color: var(--label-2); font-size: 13px; overflow-wrap: anywhere; }
+.areaAmount { color: var(--label); font-size: 19px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.areaChevron { display: grid; place-items: center; flex-shrink: 0; margin-left: -6px; color: var(--label-3); }
+
+.backButton { display: inline-flex; align-items: center; min-height: 44px; margin: -6px 0 4px -4px; padding: 0 4px; border: 0; background: transparent; color: var(--tint); font-size: 17px; }
+
+/* ── Area detail ── */
+.section { display: grid; gap: 14px; }
+.sectionHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.sectionTitle { font-family: var(--font-display); font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; outline: none; }
+
+.primaryButton, .secondaryButton, .actionButton, .deleteButton, .iconButton, .completeButton {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-control);
+  background: var(--fill); color: var(--tint); font-size: 15px; font-weight: 500; white-space: nowrap;
+}
+.primaryButton { background: var(--tint); color: #fff; font-weight: 600; }
+.primaryButton:disabled { color: var(--label-3); background: var(--fill); }
+.actionButton, .deleteButton, .iconButton { background: transparent; padding: 0 10px; }
+.deleteButton { color: var(--red); }
+.rowActions > :first-child { margin-left: -10px; }
+@media (min-width: 760px) { .rowActions > :first-child { margin-left: 0; } }
+.completeButton { justify-self: start; background: var(--tint); color: #fff; font-weight: 600; }
+.iconButton { width: 44px; min-width: 44px; padding: 0; font-size: 17px; }
+.actionFields button:disabled { opacity: .45; cursor: default; }
+
+/* Forms: an inset group with labelled fields */
+.formCard { display: grid; gap: 14px; padding: 16px; scroll-margin-top: 16px; border-radius: var(--radius-group); background: var(--group); box-shadow: 0 0 0 1.5px var(--tint) inset; }
 .formGrid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
 .formFields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.advanced { border-top: 1px solid var(--border); min-width: 0; }
-.advanced summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 11px 0; color: var(--text-secondary); font-size: .875rem; cursor: pointer; list-style: none; }
+.formField { display: grid; gap: 5px; min-width: 0; }
+.formLabel { color: var(--label-2); font-size: 13px; }
+.formInput, .inlineInput { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 0; border-radius: var(--radius-control); background: var(--fill); color: var(--label); font-size: 17px; }
+.inlineInput { max-width: 140px; justify-self: end; text-align: right; }
+.advanced { min-width: 0; border-top: .5px solid var(--separator); }
+.advanced summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 0; color: var(--label); font-size: 17px; cursor: pointer; list-style: none; }
 .advanced summary::-webkit-details-marker { display: none; }
-.advanced summary::after { content: ""; width: 8px; height: 8px; margin: 0 4px 4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); flex-shrink: 0; }
-.advanced[open] summary::after { transform: rotate(225deg); margin-block: 4px 0; }
+.advanced summary::after { content: ""; flex-shrink: 0; width: 7px; height: 7px; margin: 0 4px 3px; border-right: 2px solid var(--label-3); border-bottom: 2px solid var(--label-3); transform: rotate(45deg); }
+.advanced[open] summary::after { margin-block: 3px 0; transform: rotate(225deg); }
 .advancedFields { display: grid; gap: 12px; padding-top: 4px; }
-.repeatToggle { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text-primary); font-size: .9rem; cursor: pointer; }
-.repeatToggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+.repeatToggle { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--label); font-size: 17px; cursor: pointer; }
+.repeatToggle input { width: 22px; height: 22px; margin: 0; accent-color: var(--tint); }
 .repeatSelect { height: 44px; padding-block: 8px; }
-.formHelp { color: var(--text-muted); font-size: .8rem; line-height: 1.5; }
-.formError { padding: 12px; background: var(--danger-light); border-radius: 13px; color: var(--danger); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
-.feedback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin-bottom: 16px; background: var(--danger-light); border-radius: 13px; color: var(--danger); font-size: .875rem; line-height: 1.5; scroll-margin-block: 16px; }
-.feedback p { flex: 1 1 220px; overflow-wrap: anywhere; }
-.actionFields { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.actionFields button:disabled { opacity: .55; cursor: default; }
-.formField { display: grid; gap: 6px; min-width: 0; }
-.formLabel { color: var(--text-muted); font-size: .8rem; font-weight: 500; }
-.formInput, .inlineInput { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 13px; background: var(--field-bg); color: var(--text-primary); font-size: 16px; font-weight: 400; }
-.inlineInput { max-width: 130px; justify-self: end; text-align: right; }
+.formHelp { color: var(--label-2); font-size: 13px; line-height: 1.45; }
+.formError { padding: 12px 14px; border-radius: 12px; background: var(--red-soft); color: var(--red); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 .formActions, .cardActions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+.feedback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 14px; border-radius: var(--radius-group); background: var(--red-soft); color: var(--red); font-size: 15px; line-height: 1.45; scroll-margin-block: 16px; }
+.feedback p { flex: 1 1 220px; overflow-wrap: anywhere; }
+.actionFields { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
+
+/* Lists */
 .rowActions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .mobileIcon { display: none; }
 .buttonLabel { display: inline; }
 .cardList, .groupList, .longTermList, .savingsPlanDashboard, .groupRows, .metalsRows { display: grid; gap: 12px; min-width: 0; }
-.planMetrics { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.planMetricCard { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 22px; }
-.savingsMetricLabel { color: var(--primary-strong); font-size: .9rem; font-weight: 600; }
-.savingsMetricValue { font-size: clamp(1.8rem, 6vw, 2.3rem); line-height: 1.15; letter-spacing: -.04em; font-weight: 600; overflow-wrap: anywhere; max-width: 100%; }
-.savingsMetricNote { color: var(--text-muted); font-size: .8rem; font-weight: 400; line-height: 1.5; }
-.projectedSavingsCard { background: var(--primary-light); border-color: var(--border-strong); }
-.savingsBreakdown { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; padding-top: 18px; margin-top: auto; }
-.savingsBreakdown dt { color: var(--text-muted); font-size: .75rem; }
-.savingsBreakdown dd { margin: 3px 0 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.savingsAddition { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; width: 100%; padding-top: 18px; margin-top: auto; color: var(--primary-strong); }
-.savingsAddition strong { font-size: 1.12rem; font-weight: 600; }
-.savingsAddition span { font-size: .8rem; }
-.planToolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-block: 18px 12px; }
-.pensionCard { margin-top: 12px; border-style: dashed; background: transparent; }
-.planFormCard { width: 100%; margin-bottom: 12px; }
-.planRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 14px 0; border-top: 1px solid var(--border); }
-.planRow:first-child { border-top: 0; }
-.planExpected { display: block; margin-top: 4px; color: var(--text-muted); font-size: .8rem; }
-.planAmounts { display: grid; gap: 4px; max-width: 145px; min-width: 0; text-align: right; }
-.planExpectedAmount { color: var(--text-muted); font-size: .8rem; line-height: 1.4; overflow-wrap: anywhere; }
-.longTermList > * { width: 100%; }
-.savingsHoldingsHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 0 0; }
-.savingsAccountsGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.itemCard, .groupRow, .metalRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 14px; }
-.groupRow, .metalRow { border-top: 1px solid var(--border); padding-inline: 0; border-radius: 0; }
+.cardList { gap: 0; padding-left: 16px; border-radius: var(--radius-group); background: var(--group); }
+.cardList .itemCard { padding: 12px 16px 12px 0; border-radius: 0; background: transparent; }
+.cardList .itemCard + .itemCard { border-top: .5px solid var(--separator); }
+.groupCard, .metalsCard, .planMetricCard, .itemCard { min-width: 0; border-radius: var(--radius-group); background: var(--group); }
+.groupCard, .metalsCard { padding: 12px 16px; }
+.itemCard, .groupRow, .metalRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 12px 16px; }
+.groupRow, .metalRow { padding: 12px 0; border-top: .5px solid var(--separator); border-radius: 0; }
 .groupRow:first-child, .metalRow:first-child { border-top: 0; }
-.itemCardExpanded { border-color: var(--border-strong); }
+.itemCardExpanded .itemMeta { display: block; overflow: visible; }
 .itemMain { min-width: 0; }
 .itemToggle { width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
-.itemLine { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.itemTitle { max-width: 100%; color: var(--text-primary); font-size: .95rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
-.itemMeta, .itemMetaValue, .footerMeta { color: var(--text-muted); font-size: .8rem; line-height: 1.4; overflow-wrap: anywhere; }
+.itemLine { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+.itemTitle { max-width: 100%; color: var(--label); font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.itemMeta, .itemMetaValue, .footerMeta { color: var(--label-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .itemMeta { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mobileReveal { display: inline; color: var(--primary-strong); font-size: .75rem; }
-.itemAmount, .metalsValue { color: var(--text-primary); font-size: 1rem; font-weight: 600; white-space: nowrap; }
-.groupCard, .metalsCard { padding: 16px; }
-.metalsCard { display: grid; gap: 12px; }
-.metalsCard .metalsHeader, .metalsCard .footerMeta { margin: 0; }
-.metalsHeading { display: grid; gap: 4px; min-width: 0; }
-.groupHeader, .metalsHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
-.groupTitle { font-size: 1rem; font-weight: 600; }
-.monthGroupHeader { margin-bottom: 0; }
-.monthGroupButton { display: grid; grid-template-columns: minmax(0, 1fr) auto 24px; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
-.monthGroupMain { display: grid; gap: 3px; min-width: 0; }
-.monthGroupTitle { font-size: .95rem; font-weight: 600; }
-.monthGroupMeta { color: var(--text-muted); font-size: .8rem; }
-.monthGroupAmount { color: var(--text-primary); font-size: .95rem; font-weight: 600; white-space: nowrap; }
-.monthGroupChevron { display: inline-grid; place-items: center; width: 24px; height: 24px; color: var(--primary-strong); font-size: 1rem; }
-.monthGroupChevron svg { transform: rotate(90deg); }
-.monthGroupButton[aria-expanded="true"] .monthGroupChevron svg { transform: rotate(270deg); }
-.monthGroupRows { margin-top: 12px; gap: 0; }
-.footerMeta { margin-top: 12px; }
-.itemDetail { display: grid; grid-column: 1 / -1; gap: 8px; padding-top: 6px; color: var(--text-muted); font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.itemMetaValue { font-variant-numeric: tabular-nums; }
+.mobileReveal { display: inline; color: var(--tint); font-size: 13px; }
+.itemAmount, .metalsValue { color: var(--label); font-size: 17px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.metalsValue { font-family: var(--font-rounded); font-size: 24px; font-weight: 600; }
+.itemDetail { display: grid; grid-column: 1 / -1; gap: 6px; padding-top: 2px; color: var(--label-2); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .itemDetailText { min-width: 0; }
-.itemDetailTitle { color: var(--text-primary); font-size: .95rem; font-weight: 500; }
-.completeButton { justify-self: start; }
-.emptyState { padding: 20px 12px; color: var(--text-muted); font-size: .9rem; text-align: center; }
+.itemDetailTitle { color: var(--label); font-size: 15px; font-weight: 600; }
+.emptyState { padding: 20px 12px; color: var(--label-2); font-size: 15px; text-align: center; }
 .itemCard > .rowActions, .groupRow > .rowActions, .metalRow > .rowActions, .planRow > .rowActions { grid-column: 1 / -1; }
+
+/* Month groups */
+.groupHeader, .metalsHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
+.groupTitle { font-size: 17px; font-weight: 600; }
+.monthGroupHeader { margin-bottom: 0; }
+.monthGroupButton { display: grid; grid-template-columns: minmax(0, 1fr) auto 20px; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.monthGroupMain { display: grid; gap: 1px; min-width: 0; }
+.monthGroupTitle { font-size: 17px; font-weight: 600; }
+.monthGroupMeta { color: var(--label-2); font-size: 13px; }
+.monthGroupAmount { color: var(--label); font-size: 17px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.monthGroupChevron { display: grid; place-items: center; width: 20px; height: 20px; color: var(--label-3); }
+.monthGroupChevron svg { transform: rotate(90deg); transition: transform .2s ease; }
+.monthGroupButton[aria-expanded="true"] .monthGroupChevron svg { transform: rotate(270deg); }
+.monthGroupRows { gap: 0; margin-top: 6px; border-top: .5px solid var(--separator); }
+.footerMeta { margin-top: 2px; }
+
+/* Savings */
+.planMetrics { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.planMetricCard { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 16px 16px; }
+.savingsMetricLabel { color: var(--label-2); font-size: 13px; font-weight: 400; }
+.savingsMetricValue { max-width: 100%; font-family: var(--font-rounded); font-size: 32px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.savingsMetricNote { color: var(--label-2); font-size: 13px; line-height: 1.4; }
+.projectedSavingsCard .savingsMetricValue { color: var(--tint); }
+.savingsBreakdown { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; margin-top: auto; padding-top: 12px; }
+.savingsBreakdown dt { color: var(--label-2); font-size: 13px; }
+.savingsBreakdown dd { margin: 1px 0 0; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.savingsAddition { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; width: 100%; margin-top: auto; padding-top: 12px; color: var(--label); }
+.savingsAddition strong { font-size: 15px; font-weight: 600; color: var(--tint); }
+.savingsAddition span { color: var(--label-2); font-size: 13px; }
+.planToolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-block: 10px 8px; }
+.planFormCard { width: 100%; margin-bottom: 12px; }
+.planRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 12px 0; border-top: .5px solid var(--separator); }
+.planRow:first-child { border-top: 0; }
+.planExpected { display: block; margin-top: 2px; color: var(--label-2); font-size: 13px; }
+.planAmounts { display: grid; gap: 2px; min-width: 0; max-width: 150px; text-align: right; }
+.planExpectedAmount { color: var(--label-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.longTermList > * { width: 100%; }
+.savingsHoldingsHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px 0; }
+.savingsHoldingsHeader .groupTitle { color: var(--label-2); font-size: 13px; font-weight: 400; text-transform: uppercase; letter-spacing: .02em; }
+.savingsAccountsGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.cashLocation, .cashLocationFields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-top: .5px solid var(--separator); }
+.cashLocation dt { overflow-wrap: anywhere; }
+.cashLocation dd { margin: 0; }
+.cashLocationFields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cashLocationFields button { grid-column: 1 / -1; justify-self: end; }
+.metalsCard { display: grid; gap: 10px; }
+.metalsCard .metalsHeader, .metalsCard .footerMeta { margin: 0; }
+.metalsHeading { display: grid; gap: 2px; min-width: 0; }
+.pensionCard { }
+
 @media (min-width: 600px) {
+  .cashLocationFields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
+  .cashLocationFields button { grid-column: auto; }
   .summaryGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .summaryCard:nth-child(odd) { border-right: 0; }
+  .summaryCard:nth-child(-n+2) { border-bottom: 0; }
+  .summaryCard + .summaryCard { border-left: .5px solid var(--separator); }
   .formGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .planMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -115,63 +171,15 @@
 @media (max-width: 759px) {
   .metalRow > .itemToggle { grid-row: 1 / span 2; }
   .metalRow > .inlineInput, .metalRow > .itemMetaValue { grid-column: 2; grid-row: 1; justify-self: end; }
-  .metalRow > .inlineInput { max-width: 100px; }
+  .metalRow > .inlineInput { max-width: 110px; }
   .metalRow > .itemAmount { grid-column: 2; grid-row: 2; justify-self: end; }
+  .rowActions { justify-content: flex-start; }
 }
-
-.paymentDate {
-  margin-top: 5px;
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  line-height: 1.5;
+@media (max-width: 359px) {
+  .summaryCard { padding-inline: 12px; }
+  .summaryCard strong { font-size: 21px; }
+  .overviewRow { gap: 10px; }
+  .areaAmount { font-size: 16px; }
 }
-
-.paymentDue {
-  color: var(--danger);
-  font-weight: 600;
-}
-
-.paymentMain { display: flex; align-items: center; gap: 4px; }
-.paymentDetails { min-width: 0; }
-.paymentToggle { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; cursor: pointer; }
-.paymentToggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); cursor: pointer; }
-.paymentToggle input:disabled { cursor: wait; opacity: .6; }
-.paymentToggle input:focus-visible { outline: 2px solid var(--primary-strong); outline-offset: 4px; }
-
-.paymentActions button:focus-visible {
-  outline: 2px solid var(--primary-strong);
-  outline-offset: 3px;
-}
-
-.paymentError {
-  grid-column: 1 / -1;
-  color: var(--danger);
-  font-size: 0.8rem;
-}
-
-
-@media (max-width: 680px) {
-  .recurringRow { grid-template-columns: minmax(0, 1fr) auto; }
-  .paymentActions { grid-column: 1 / -1; padding-top: 4px; }
-  .paymentActions button { min-height: 40px; min-width: 40px; }
-}
-
-.summaryGrid{gap:16px;background:transparent;border:0;border-radius:0}
-.summaryCard{padding:4px 0 12px;background:transparent}
-.summaryCard strong{font-size:24px;font-weight:500;letter-spacing:-.5px}
-.overview{display:grid;background:var(--card-solid);border-radius:18px;padding:0 18px}
-.overviewRow{display:flex;align-items:center;gap:14px;min-width:0;min-height:84px;width:100%;padding:16px 0;border:0;border-bottom:1px solid var(--border);background:transparent;color:var(--text-secondary);text-align:left}
-.overviewRow:last-child{border:0}
-.overviewRow:hover .areaIcon{background:var(--primary-light);color:var(--primary-strong)}
-.areaIcon{display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;border-radius:13px;background:var(--bg)}
-.areaText{display:grid;gap:4px;flex:1;min-width:0}
-.areaText strong{color:var(--text-primary);font-size:16px;font-weight:500}
-.areaText span{font-size:13px;color:var(--text-muted)}
-.backButton{min-height:44px;padding:0 4px;margin-bottom:14px;border:0;background:transparent;color:var(--primary-strong);font-size:14px}
-.cardList{gap:0;background:var(--card-solid);border-radius:18px;padding:0 16px}
-.cardList .itemCard{border:0;border-bottom:1px solid var(--border);border-radius:0;padding:16px 0}
-.cardList .itemCard:last-child{border:0}
-.paymentActions button{min-height:44px;min-width:44px}
-
-.areaAmount{font-size:14px;font-weight:500;color:var(--text-primary);white-space:nowrap;font-variant-numeric:tabular-nums}
-@media(max-width:359px){.overview{padding-inline:14px}.overviewRow{gap:10px}.areaAmount{font-size:13px}.areaText span{font-size:12px}.areaIcon{width:36px;height:40px}}
+.completion { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--separator); padding-top: 10px; }
+.completion .completeButton { justify-self: stretch; }

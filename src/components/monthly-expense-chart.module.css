@@ -1,0 +1,12 @@
+.scroll { margin-top: 12px; padding: 4px 2px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: thin; scrollbar-color: var(--separator, var(--border)) transparent; }
+.chart { display: grid; grid-template-columns: repeat(var(--month-count), minmax(var(--column-width, var(--month-width)), 1fr)); gap: 8px; min-width: 100%; width: max-content; }
+.month { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--label-2, var(--text-muted)); cursor: pointer; scroll-snap-align: end; }
+.value { display: block; width: 100%; margin-bottom: 10px; text-align: center; font-size: 13px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.barArea { display: flex; align-items: flex-end; justify-content: center; height: clamp(86px, 12vh, 132px); width: 100%; border-bottom: 1px solid var(--separator, var(--border)); }
+.bar { display: block; width: 32px; border-radius: 5px 5px 0 0; background: #659c82; }
+.label { display: grid; place-items: center; min-height: 44px; min-width: 52px; margin-top: 4px; border-radius: 10px; font-size: 13px; font-weight: 500; }
+.month[aria-pressed="true"] .bar { background: var(--tint, var(--primary)); }
+.month[aria-pressed="true"] .label { background: var(--fill, var(--primary-light)); color: var(--tint, var(--primary)); font-weight: 600; }
+.month[aria-pressed="true"] .value { color: var(--label, var(--text-primary)); font-weight: 600; }
+.month:focus-visible { outline: 2px solid var(--tint, var(--primary)); outline-offset: 2px; border-radius: 8px; }
+.note { margin-top: 8px; color: var(--label-2, var(--text-muted)); font-size: 12px; line-height: 1.45; }

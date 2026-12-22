@@ -115,3 +115,11 @@ test('POST failures are sanitized and identify an uncertain write without retryi
   assert.doesNotMatch(JSON.stringify(value), /secret financial/);
   assert.equal(writes, 1);
 });
+
+test('payment accounts are optional and require positive integer IDs', () => {
+  for (const account_id of [-1, 0, '1', 1.5, true, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => buildTransactionPayload({ ...draft, account_id }), /payment account/);
+  }
+  assert.equal(buildTransactionPayload({ ...draft, account_id: 7 }).account_id, 7);
+  assert.equal(buildTransactionPayload({ ...draft, account_id: null }).account_id, undefined);
+});

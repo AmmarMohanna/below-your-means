@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Isolated local server and dummy credentials. API reads/writes are intercepted
-// by the browser tests; these checks never require OpenAI or a database.
+// by the browser tests.
 export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.mjs',
@@ -28,7 +28,6 @@ export default defineConfig({
       APP_PASSWORD: 'voice-tests-only',
       SESSION_SECRET: 'voice-tests-only-session-secret',
       SECURE_COOKIES: 'false',
-      OPENAI_API_KEY: '',
       NEXT_TELEMETRY_DISABLED: '1',
     },
   },

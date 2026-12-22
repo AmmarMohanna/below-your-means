@@ -269,7 +269,7 @@ export default function Lifestyle() {
     const usesDays = hours % 24 === 0;
     const count = usesDays ? hours / 24 : hours;
     const unit = usesDays ? "day" : "hour";
-    return `Every ${count} ${unit}${count === 1 ? "" : "s"}`;
+    return count === 1 ? `Every ${unit}` : `Every ${count} ${unit}s`;
   };
 
   const formatReminderTime = (reminder) => {
@@ -292,6 +292,15 @@ export default function Lifestyle() {
 
   const reminderIsDue = (reminder) => {
     return reminder.is_active && new Date(reminder.next_due_at).getTime() <= Date.now();
+  };
+
+  // Share of the current interval that has already passed, drawn as a ring.
+  const reminderProgress = (reminder) => {
+    if (!reminder.is_active) return 0;
+    const span = Number(reminder.interval_hours) * 60 * 60 * 1000;
+    const remaining = new Date(reminder.next_due_at).getTime() - Date.now();
+    if (!Number.isFinite(span) || span <= 0 || !Number.isFinite(remaining)) return 0;
+    return Math.min(1, Math.max(0, 1 - remaining / span));
   };
 
   const today = getTodayBeirut();
@@ -460,6 +469,13 @@ export default function Lifestyle() {
                   }`}
                 >
                   <div className={styles.reminderTopRow}>
+                    <span className={`${styles.reminderRing} ${!reminder.is_active ? styles.reminderRingPaused : ""}`} aria-hidden="true">
+                      <svg className={styles.ringSvg} viewBox="0 0 40 40">
+                        <circle className={styles.ringTrack} cx="20" cy="20" r="17" />
+                        <circle className={styles.ringValue} cx="20" cy="20" r="17" pathLength="100" strokeDasharray={`${Math.round(reminderProgress(reminder) * 100)} 100`} />
+                      </svg>
+                      <AppIcon name={!reminder.is_active ? "pause" : reminderIsDue(reminder) ? "bell" : "clock"} size={16} />
+                    </span>
                     <div className={styles.reminderTextGroup}>
                       <span className={styles.reminderTitleText}>{reminder.title}</span>
                       <span className={styles.reminderSubText}>{formatReminderTime(reminder)}</span>
@@ -501,7 +517,7 @@ export default function Lifestyle() {
               ))}
 
               {reminders.length === 0 && (
-                <div className={styles.emptyState}>No reminders yet. Add your first one above.</div>
+                <div className={styles.emptyState}>No reminders yet.</div>
               )}
             </div>
           </div>
@@ -677,7 +693,7 @@ export default function Lifestyle() {
                 </div>
               ))}
               {gymSessions.length === 0 && (
-                <div className={styles.emptyState}>No training days yet. Log your first workout above.</div>
+                <div className={styles.emptyState}>No training days yet.</div>
               )}
             </div>
           </div>

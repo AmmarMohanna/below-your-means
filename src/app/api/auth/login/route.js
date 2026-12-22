@@ -15,7 +15,7 @@ export async function POST(request) {
     const sessionValue = await createSessionValue();
     const cookieConfig = getSessionCookieConfig(sessionValue);
     
-    const response = NextResponse.json({ success: true });
+    const response = NextResponse.json({ success: true, paymentAccounts: true });
     response.cookies.set(cookieConfig);
     
     return response;

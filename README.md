@@ -1,18 +1,8 @@
 # 💰 BelowYourMeans
 
-Both Ammar's and Karim's instances use the `main` branch and the same application code.
-Each instance has its own Cloudflare Worker, D1 database, password, and voice rate limit.
-Run both deployment targets from this single repository checkout.
-
-| Target | Configuration | Deploy command |
-| --- | --- | --- |
-| Ammar | `wrangler.jsonc` | `npm run deploy` |
-| Karim | `wrangler.karim.jsonc` | `npm run deploy:karim` |
-| Both | Both configurations | `npm run deploy:both` |
-
-These commands build before deployment. The current Next.js 15 build requires an explicit support override.
-See [CLOUDFLARE.md](CLOUDFLARE.md) for the override and target-specific migration commands.
-Initialize new instances with migrations only. Do not import another person's database.
+Each instance has its own source snapshot, Worker, and D1 database.
+For a production change, start with the source snapshot that matches that instance's active Worker version.
+See the [Cloudflare deployment guide](CLOUDFLARE.md#production-release-source).
 
 A personal life management app designed for self-hosting. Track expenses, manage finances, log prayers, and monitor fitness.
 
@@ -24,16 +14,33 @@ A personal life management app designed for self-hosting. Track expenses, manage
 
 ### 📊 Entries: Income and Expense Tracking
 - Quick-add income and expenses with automatic internal categories
-- Voice entry on Entries: record, review/edit in a modal, then explicitly confirm
+- Choose **Pay from** or **Deposit into** to update a Current Money balance. Select **None** to keep the balance unchanged. Scroll horizontally to see all sources in Current.
+- Paid and Received use the same account selector. Deleting a linked entry reverses its effect on the balance.
+- Start typing a purchase description to see up to four previous purchases. A suggestion keeps any amount you already typed.
+- Use **Done** to restart a reminder interval. **Snooze 15 min** delays the current reminder without recording a completion.
 - Visible date picker, day controls, and a Today shortcut for past entries
 - History groups income and expenses by day, with a month filter and earlier entries on demand
 - Daily and monthly spending totals
+- Usual, Luxury, or Charity labels appear with personal purchases in Day and History views.
+
+### SwiftUI app
+
+The [Apple project](apple/BelowYourMeans.xcodeproj) supports iOS 17 and later. Select a signing team in Xcode for a physical device.
+The [Swift package](apple/Package.swift) supports macOS 14 and later. Run `apple/check.sh` to build and check the client.
+Use the web app for account and reminder setup, exports, and push notifications.
+
+The client uses Ammar's Worker. It checks for payment account support at sign-in.
+Before a release, apply [migration 0019](migrations/0019_payment_account.sql) after the earlier migrations on the target database.
+This migration keeps existing entries independent and preserves balances. The new API loads one day initially. History loads seven days with entries per page.
+
+For local development, set `BYM_LOCAL_URL` to a loopback Worker URL in a debug build.
+With a local sample Worker on port 8793, run `apple/build-preview.sh` to create the Mac preview in `build/`.
+Release builds ignore this override.
 
 ### 💰 Money: Balances and Payments
 - **Current Money** — Where your money is (bank, cash, etc.)
 - **Expected Money** — Incoming payments with due dates
 - **Payables** — What you owe and when
-- **Recurring** — Monthly payments by type (Family, Home, Personal, Subscription, Donations). Check a payment to save today’s Beirut date and show its next due date one calendar month later (clamped for shorter months). Uncheck to undo a payment, or edit “Last paid” to correct its date; overdue payments are highlighted. This tracks payment status without creating an expense transaction.
 - **Savings** — Current cash savings, AUB Pension, gold (24K, 21K), and silver with live price fetching
 - **Savings** — Keep an independent list of planned savings alongside pension and metal holdings
 
@@ -43,15 +50,19 @@ A personal life management app designed for self-hosting. Track expenses, manage
 - **Custom Reminders** — Add/edit/remove reminders, mark as done to restart timer, pause/resume anytime
 - **iPhone notifications** — Enable reminders from Settings in the installed Home Screen app. Send a test notification or disable this device.
 
-### 📈 Dashboard — Spending & Savings
+### 📈 Dashboard: Spending
+- Choose a year and month. The chart shows annual spending for the active filters. The current year includes spending through today.
 - Monthly recorded outflow with comparable prior-period totals
 - Personal/business filters and monthly trends
-- All expenses over $200 in the selected month, highest first
-- Expected savings from current holdings plus all planned savings amounts
+- Monthly charts open at the current month and show exact amounts while you scroll through earlier months.
+- Personal expense totals by type: Usual, Luxury, and Charity.
+- Select a type to filter totals, comparisons, monthly trends, and all matching purchases.
+- All expenses of $200 or more in the selected month, highest first, when no type is selected.
 - Entries, Money, Life, and Dashboard navigation with one consistent style
 
 ### ⚙️ Settings & Data
 - **Excel Export** — Download all data (transactions, accounts, savings, prayers, gym, reminders) as multi-sheet Excel file
+- Settings exports existing recurring payments in the **Recurring Monthly** workbook sheet.
 - Password-protected access
 - Settings and logout remain available from the header gear
 
@@ -61,6 +72,10 @@ A personal life management app designed for self-hosting. Track expenses, manage
 - Offline viewing and entry are not supported
 
 ---
+
+## TODO
+
+- [ ] Restore voice entry for income and expenses. Let users review and edit each transaction before they confirm it.
 
 ## 🚀 Quick Start
 
@@ -97,13 +112,6 @@ npm run preview
 
 See **[CLOUDFLARE.md](CLOUDFLARE.md)** for the Cloudflare Worker and D1 deployment guide.
 
-**Quick deploy:**
-
-```bash
-npx wrangler login
-npm run deploy
-```
-
 Deploying does not run D1 migrations or data imports. Run those commands only when intentionally changing schema or migrating data.
 
 ---
@@ -114,40 +122,38 @@ Deploying does not run D1 migrations or data imports. Run those commands only wh
 |----------|----------|-------------|
 | `APP_PASSWORD` | Yes | Password to access the app |
 | `SESSION_SECRET` | Yes | Secret for session encryption |
-| `OPENAI_API_KEY` | For voice only | Server-only Cloudflare secret; manual entry works without it |
-| `OPENAI_TRANSCRIBE_MODEL` | No | Defaults to `gpt-4o-mini-transcribe` |
-| `OPENAI_PARSE_MODEL` | No | Defaults to `gpt-5.4-mini` with low reasoning; must support Responses strict Structured Outputs |
 
-### Voice entry
+### Repeating Expected entries and Payables
 
-On Entries, select a date and Personal/Business scope, then tap the microphone beside **Add entry**. Stop automatically transcribes and interprets one transaction. **Review your entry** opens with editable type, USD amount, description, scope, and date. Only **Confirm and add** writes a transaction. Cancel discards the voice draft and preserves manual input. Expand the transcript to correct it; replacing the draft after interpretation is an explicit action.
+When adding an Expected entry or Payable, expand **Advanced** and enable **Repeat**. Choose Weekly, Every 2 weeks, Monthly, Every 2 months, Quarterly, Every 6 months, or Yearly. Set an occurrence count that includes the first entry or an inclusive end date. A schedule can have up to 120 entries.
 
-Missing amounts or other unresolved fields can be corrected directly. Non-USD amounts require a USD amount entered by you; the app never converts currency. Multiple transactions require a new recording of one transaction. Dates cannot be in the future. Recording lasts up to 60 seconds, uses a supported MP4/WebM audio format, and requires a secure browser context (HTTPS, or localhost during development).
+Weekly schedules keep the weekday. Month-based schedules keep the original day when possible and use the last day of shorter months. A monthly schedule from January 31 can continue on February 28 and March 31.
 
-Copy `.dev.vars.example` to `.dev.vars`, set a local password/session secret and `OPENAI_API_KEY`, then use `npm run dev` or `npm run preview`. For a fresh local database only, run the existing `npm run d1:migrate:local` setup first. This feature adds no database migration. The model variables and `VOICE_RATE_LIMITER` binding are declared in `wrangler.jsonc`. See [Cloudflare voice setup and iPhone checklist](CLOUDFLARE.md#voice-entry-setup) for secret commands and limits.
+For Payables, select **Personal** or **Business**. A personal payable can use **Usual**, **Luxury**, or **Charity**. Repeated payables use the same settings. Marking a payable as paid records an expense with its saved scope and personal expense type.
 
-Audio and transcripts remain transient: they are not saved in D1 or logged by the feature. Only the recording or transcript and required date/scope context go to OpenAI; account balances and transaction history do not. Parsing sets `store: false`; this does **not** eliminate all provider retention. See [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
+Saving creates the dated planned entries together. It does not record an income or expense transaction. Use the completion action when money moves. You can edit or delete each occurrence separately.
 
-### Monthly Expected entries and Payables
+Select **Edit series** on a pending entry to update shared details for the remaining entries. Enable **Change schedule** to set a new first date, frequency, and count or end date. Settings records the edit as one action for Undo.
 
-When adding an Expected entry or Payable, expand **Advanced** and enable **Repeat monthly**. Choose a number of months (including the first entry) or an inclusive end date, up to 120 entries. The same day is used each month, clamped to the last day of shorter months: January 31 becomes February 28 and then March 31.
-
-Saving creates the dated planned entries together. It does not record an income or expense transaction; use the existing completion action when money actually moves. Each occurrence can be edited or deleted individually. The existing Monthly tab is unchanged, and no migration or scheduler is needed.
+For a new series, select **Undo series** in **Settings → Recent changes** to remove all its occurrences and linked savings. If any item has changed, the app keeps the series and reports the conflict. Older schedules have individual history entries.
 
 The optional Expected **Add to savings plan** amount is also under **Advanced**. If set, each occurrence gets its own linked savings-plan item with the same amount. Entries and linked savings are saved atomically, so a failed database batch leaves no partial series.
+
+Recent changes also groups new completions, Expected income changes with linked savings, bulk deletes, and Money reorders. Open **Details** to see the affected items. Use **Show older changes** to open earlier entries. Undo stops if an affected item has changed. Older completion records appear as **Undo unavailable** because their history entries do not identify both parts of the completion.
 
 ### Validation
 
 ```bash
 npm ci
 npm test
+npm run test:recurring
 npx playwright install chromium webkit
 npm run test:e2e
 npm run lint
 npm run build
 ```
 
-Unit tests mock OpenAI and use isolated in-memory SQLite to verify monthly-series persistence and rollback. Browser tests use mocked recording and app API responses against a local Next server with test-only authentication. They do not call OpenAI or write to D1. Real microphone capture, provider extraction quality, and iPhone Safari/installed PWA behavior need the device checklist; browser emulation does not verify those.
+Unit tests use in-memory SQLite to check monthly series and rollback. Browser tests use a local Next.js server and mock API responses.
 
 ---
 

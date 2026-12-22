@@ -16,7 +16,11 @@ const navItems = [
 export default function BottomNav({ active, onActiveNavigate }) {
   return (
     <nav className={styles.bottomNav} aria-label="Main navigation">
-      <span className={styles.brand}>BelowYourMeans</span>
+      <span className={styles.brand}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className={styles.brandMark} src="/icons/icon-192x192.png" alt="" width={28} height={28} />
+        BelowYourMeans
+      </span>
       {navItems.map((item) => (
         <Link
           key={item.key}
@@ -28,8 +32,8 @@ export default function BottomNav({ active, onActiveNavigate }) {
           aria-current={active === item.key ? "page" : undefined}
           className={`${styles.navItem} ${active === item.key ? styles.active : ""}`}
         >
-          <AppIcon name={item.icon} />
-          <span>{item.label}</span>
+          <span className={styles.iconWrap}><AppIcon name={item.icon} size={24} strokeWidth={active === item.key ? 2.1 : 1.7} /></span>
+          <span className={styles.label}>{item.label}</span>
         </Link>
       ))}
     </nav>

@@ -1,3 +1,4 @@
+import { mockFeed } from './mock-feed.mjs';
 import { createHmac } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 
@@ -75,7 +76,7 @@ async function setup(page, options = {}) {
     const method = request.method();
     state.calls.push({ method, pathname, body: method === 'GET' ? null : request.postDataJSON() });
     if (method === 'GET' && pathname === '/api/history') return route.fulfill({ json: [] });
-    if (method === 'GET' && pathname === '/api/transactions') return route.fulfill({ json: [] });
+    if (method === 'GET' && pathname === '/api/transactions') return route.fulfill({ json: mockFeed(route.request()) });
     if (method === 'GET' && pathname === '/api/reminders') return route.fulfill({ json: [] });
     if (method === 'GET' && pathname === '/api/auth/check') return route.fulfill({ json: { authenticated: false } });
     if (method === 'GET' && pathname === '/api/push/config') {
@@ -104,7 +105,7 @@ const postCalls = (state) => state.calls.filter((call) => call.method === 'POST'
 test('iPhone browser explains Home Screen installation without asking permission', async ({ page }) => {
   const state = await setup(page, { installed: false });
   await expect(page.getByText('Home Screen app required', { exact: true })).toBeVisible();
-  await expect(page.getByText('Tap Share, then Add to Home Screen.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Safari → Share → Add to Home Screen.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Enable reminders', exact: true })).toHaveCount(0);
   expect(await deviceCalls(page)).toEqual([]);
   expect(postCalls(state)).toEqual([]);
@@ -129,7 +130,7 @@ test('installed iPhone enables from a direct click, sends a test, then disables 
     applicationServerKey: publicKey,
   } });
   await page.getByRole('button', { name: 'Send test notification', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Test notification sent. Check your notifications.');
+  await expect(page.getByRole('status')).toHaveText('Test notification sent.');
   expect(postCalls(state).at(-1)).toMatchObject({ pathname: '/api/push/test', body: { endpoint: 'https://web.push.apple.com/test-device' } });
   await page.getByRole('button', { name: 'Disable on this device', exact: true }).click();
   await expect(page.getByText('Off on this device', { exact: true })).toBeVisible();
@@ -141,7 +142,7 @@ test('installed iPhone enables from a direct click, sends a test, then disables 
 test('blocked permission shows device instructions without prompting again', async ({ page }) => {
   const state = await setup(page, { permission: 'denied' });
   await expect(page.getByText('Blocked on this device', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Open device Settings → Notifications → BelowYourMeans/)).toBeVisible();
+  await expect(page.getByText(/Allow notifications in device Settings → Notifications → BelowYourMeans/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Enable reminders', exact: true })).toHaveCount(0);
   expect((await deviceCalls(page)).some((call) => call.action === 'permission')).toBe(false);
   expect(postCalls(state)).toEqual([]);

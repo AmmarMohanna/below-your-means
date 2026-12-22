@@ -69,3 +69,6 @@ belowyourmeans-backup-*.db
 data-pre-*.tgz
 data-post-*.tgz
 data-before-clean-redeploy-*.tgz
+
+# Private deployment configurations
+/wrangler.*.jsonc

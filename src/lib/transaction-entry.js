@@ -2,6 +2,12 @@ import { getTodayBeirut } from './date.js';
 
 export const MAX_DESCRIPTION_LENGTH = 500;
 export const EXPENSE_GROUPS = ['usual', 'luxury', 'charity'];
+export const EXPENSE_GROUP_LABELS = { usual: 'Usual', luxury: 'Luxury', charity: 'Charity' };
+
+export function getExpenseGroup(transaction) {
+  if (transaction.type !== 'expense' || transaction.scope === 'business') return null;
+  return transaction.expense_group || 'usual';
+}
 
 export function capitalizeDescription(value) {
   if (typeof value !== 'string') return value;
@@ -27,6 +33,9 @@ export function validateEntryFields(draft, { requireDescription = true, today = 
   if (value.type === 'expense' && value.scope === 'personal' && value.expense_group !== undefined && !EXPENSE_GROUPS.includes(value.expense_group)) {
     errors.expense_group = 'Choose Usual, Luxury, or Charity.';
   }
+  if (value.account_id != null && (!Number.isSafeInteger(value.account_id) || value.account_id <= 0)) {
+    errors.account_id = 'Choose a valid payment account.';
+  }
   const numeric = typeof value.amount === 'number' || (typeof value.amount === 'string' && /^\d+(?:\.\d+)?$/.test(value.amount.trim()));
   const amount = numeric ? Number(value.amount) : NaN;
   if (!Number.isFinite(amount) || amount < 0.01 || amount > Number.MAX_SAFE_INTEGER / 100 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) {
@@ -45,6 +54,7 @@ export function buildTransactionPayload(draft, options = {}) {
   const errors = validateEntryFields({ ...draft, description }, options);
   if (Object.keys(errors).length) throw new Error(Object.values(errors)[0]);
   return {
+    ...(draft.account_id != null && { account_id: draft.account_id }),
     amount: Number(draft.amount),
     category: getDefaultCategory(draft.type, draft.scope),
     type: draft.type,

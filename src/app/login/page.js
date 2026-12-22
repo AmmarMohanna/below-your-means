@@ -42,6 +42,8 @@ export default function Login() {
   return (
     <main className={styles.container}>
       <div className={styles.card}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className={styles.mark} src="/icons/icon-192x192.png" alt="" width={64} height={64} />
         <h1 className={styles.logo}>BelowYourMeans</h1>
 
         <form onSubmit={handleSubmit} className={styles.form} aria-busy={loading}>
@@ -55,7 +57,6 @@ export default function Login() {
             disabled={loading}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "login-error" : undefined}
-            placeholder="Enter password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className={styles.input}

@@ -42,6 +42,7 @@ export function createTransactionPost({ isAuthenticated, addTransaction }) {
     let payload;
     try {
       payload = buildTransactionPayload({
+        account_id: data.account_id,
         amount: data.amount,
         type: data.type,
         scope: data.scope,
@@ -56,7 +57,8 @@ export function createTransactionPost({ isAuthenticated, addTransaction }) {
     try {
       const result = await addTransaction(payload);
       return json({ success: true, id: result.lastInsertRowid }, 200);
-    } catch {
+    } catch (error) {
+      if (error.code === 'ACCOUNT_MISSING') return json({ error: 'This account no longer exists. Choose another account.' }, 409);
       // An insert may have succeeded before a later audit operation failed.
       // Do not log financial data or tell clients it is safe to retry this write.
       return json({ error: 'The save could not be confirmed. Check your entries before adding it again.', uncertain: true }, 500);

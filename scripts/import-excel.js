@@ -15,6 +15,9 @@ const XLSX = require('xlsx');
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
+const { parseCashSavingsLocations } = require('../src/lib/cash-savings.mjs');
+const { EXPENSE_GROUPS } = require('../src/lib/transaction-entry.js');
+const { readPaymentAccounts, readWorkbookAccountRows } = require('../src/lib/workbook-accounts.mjs');
 
 // Get Excel file path from command line
 const excelPath = process.argv[2];
@@ -32,13 +35,32 @@ if (!fs.existsSync(excelPath)) {
 console.log(`📖 Reading Excel file: ${excelPath}`);
 const workbook = XLSX.readFile(excelPath);
 const transactions = getSheetData('Transactions');
+const currentMoney = readPaymentAccounts(getSheetData('Current Money'), transactions);
 for (const item of transactions) {
   const group = item['Expense group'] ?? '';
-  if ((item.Type || 'expense') === 'expense' && group !== '' && !['usual', 'luxury', 'charity'].includes(group)) {
+  if ((item.Type || 'expense') === 'expense' && group !== '' && !EXPENSE_GROUPS.includes(group)) {
     console.error('Expense group must be usual, luxury, or charity.');
     process.exit(1);
   }
 }
+let accounts;
+try {
+  accounts = readWorkbookAccountRows({
+    expectedRows: getSheetData('Expected Money'),
+    payableRows: getSheetData('Payables'),
+    savingsRows: getSheetData('Saving Plan'),
+  });
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
+const { expectedMoney, payables, independentSavings, hasExplicitSavings } = accounts;
+const cashSavingsLocationRows = workbook.SheetNames.includes('Cash Savings Locations')
+  ? getSheetData('Cash Savings Locations')
+  : [];
+const cashSavings = cashSavingsLocationRows.length
+  ? parseCashSavingsLocations(cashSavingsLocationRows.map(({ Location, Amount }) => ({ location: Location, amount: Amount })))
+  : null;
 
 // Database path
 const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'belowyourmeans.db');
@@ -71,6 +93,7 @@ db.exec(`
     type TEXT NOT NULL CHECK(type IN ('income', 'expense')),
     scope TEXT NOT NULL DEFAULT 'personal' CHECK(scope IN ('personal', 'business')),
     expense_group TEXT DEFAULT NULL CHECK(expense_group IS NULL OR expense_group IN ('usual', 'luxury', 'charity')),
+    account_id INTEGER REFERENCES current_money(id) ON DELETE SET NULL,
     notes TEXT,
     date TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -97,7 +120,9 @@ db.exec(`
     amount REAL NOT NULL,
     planned_save_amount REAL NOT NULL DEFAULT 0 CHECK(planned_save_amount >= 0 AND planned_save_amount <= amount),
     notes TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    series_id TEXT,
+    series_frequency TEXT
   );
 
   CREATE TABLE IF NOT EXISTS payables (
@@ -106,7 +131,11 @@ db.exec(`
     pay_date TEXT NOT NULL,
     amount REAL NOT NULL,
     notes TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    expense_group TEXT NOT NULL DEFAULT 'usual' CHECK(expense_group IN ('usual', 'luxury', 'charity')),
+    scope TEXT NOT NULL DEFAULT 'personal' CHECK(scope IN ('personal', 'business')),
+    series_id TEXT,
+    series_frequency TEXT
   );
 
   CREATE TABLE IF NOT EXISTS recurring (
@@ -146,6 +175,7 @@ db.exec(`
     id INTEGER PRIMARY KEY CHECK (id = 1),
     aub_pension_amount REAL NOT NULL DEFAULT 0,
     cash_savings_amount REAL NOT NULL DEFAULT 0,
+    cash_savings_locations TEXT,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -206,6 +236,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_transactions_scope ON transactions(scope);
   CREATE INDEX IF NOT EXISTS idx_expected_money_planned_savings
     ON expected_money(expected_date, planned_save_amount);
+  CREATE INDEX IF NOT EXISTS idx_expected_money_series_id
+    ON expected_money(series_id) WHERE series_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_payables_series_id
+    ON payables(series_id) WHERE series_id IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS idx_savings_plan_items_expected_money
     ON savings_plan_items(expected_money_id);
   CREATE INDEX IF NOT EXISTS idx_savings_plan_items_date
@@ -240,12 +274,27 @@ function getSheetData(sheetName) {
   }).filter(row => Object.values(row).some(v => v !== undefined && v !== ''));
 }
 
+// Import Current Money
+if (currentMoney.length > 0) {
+  console.log(`💵 Importing ${currentMoney.length} current money entries...`);
+  const insertCM = db.prepare(`
+    INSERT INTO current_money (id, location, amount, notes) VALUES (?, ?, ?, ?)
+  `);
+  for (const m of currentMoney) {
+    insertCM.run(
+      m.accountId, m['Location'] || 'Unknown',
+      parseFloat(m['Amount']) || 0,
+      m['Notes'] || null
+    );
+  }
+}
+
 // Import Transactions
 if (transactions.length > 0) {
   console.log(`💳 Importing ${transactions.length} transactions...`);
   const insertTx = db.prepare(`
-    INSERT INTO transactions (date, category, type, scope, expense_group, amount, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO transactions (date, category, type, scope, expense_group, amount, notes, account_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   for (const t of transactions) {
     try {
@@ -259,7 +308,7 @@ if (transactions.length > 0) {
         t['Scope'] === 'business' ? 'business' : 'personal',
         type === 'expense' ? t['Expense group'] || 'usual' : null,
         amount,
-        t['Notes'] || null
+        t['Notes'] || null, t.accountId
       );
     } catch (e) {
       console.log(`   ⚠️  Skipped invalid transaction: ${e.message}`);
@@ -267,93 +316,60 @@ if (transactions.length > 0) {
   }
 }
 
-const savingsPlan = getSheetData('Saving Plan');
-const hasIndependentSavingsPlan = savingsPlan.some(
-  (row) => String(row['Source'] || '').trim() && Number(row['Amount']) > 0
-);
 const insertSavingsPlan = db.prepare(`
   INSERT INTO savings_plan_items (expected_money_id, source, planned_date, amount, notes)
   VALUES (?, ?, ?, ?, ?)
 `);
-for (const row of savingsPlan) {
-  const source = String(row['Source'] || '').trim();
-  const amount = Number(row['Amount']);
-  if (!source || !Number.isFinite(amount) || amount <= 0) continue;
-
-  insertSavingsPlan.run(
-    null,
-    source,
-    row['Planned Date'] ? String(row['Planned Date']) : null,
-    amount,
-    row['Notes'] || null
-  );
-}
-
-// Import Current Money
-const currentMoney = getSheetData('Current Money');
-if (currentMoney.length > 0) {
-  console.log(`💵 Importing ${currentMoney.length} current money entries...`);
-  const insertCM = db.prepare(`
-    INSERT INTO current_money (location, amount, notes) VALUES (?, ?, ?)
-  `);
-  for (const m of currentMoney) {
-    insertCM.run(
-      m['Location'] || 'Unknown',
-      parseFloat(m['Amount']) || 0,
-      m['Notes'] || null
-    );
-  }
+for (const { source, plannedDate, amount, notes } of independentSavings) {
+  insertSavingsPlan.run(null, source, plannedDate, amount, notes);
 }
 
 // Import Expected Money
-const expectedMoney = getSheetData('Expected Money');
 if (expectedMoney.length > 0) {
   console.log(`📈 Importing ${expectedMoney.length} expected money entries...`);
   const insertEM = db.prepare(`
-    INSERT INTO expected_money (source, expected_date, amount, planned_save_amount, notes)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO expected_money (source, expected_date, amount, notes, series_id, series_frequency)
+    VALUES (?, ?, ?, ?, ?, ?)
   `);
-  for (const m of expectedMoney) {
-    const amount = parseFloat(m['Amount']) || 0;
-    const plannedSaveAmount = Number(m['Planned Save']);
-    const result = insertEM.run(
-      m['Source'] || 'Unknown',
-      m['Expected Date'] || new Date().toISOString().split('T')[0],
-      amount,
-      0,
-      m['Notes'] || null
-    );
-
-    if (
-      !hasIndependentSavingsPlan &&
-      Number.isFinite(plannedSaveAmount) &&
-      plannedSaveAmount > 0 &&
-      plannedSaveAmount <= amount
-    ) {
+  for (const { item, seriesId, seriesFrequency, linkedSavings } of expectedMoney) {
+    const amount = parseFloat(item.Amount) || 0;
+    const source = item.Source || 'Unknown';
+    const date = item['Expected Date'] || new Date().toISOString().split('T')[0];
+    const notes = item.Notes || null;
+    const result = insertEM.run(source, date, amount, notes, seriesId, seriesFrequency);
+    const plannedSaveAmount = Number(item['Planned Save']);
+    const savings = linkedSavings ?? (!hasExplicitSavings && Number.isFinite(plannedSaveAmount) && plannedSaveAmount > 0 && plannedSaveAmount <= amount
+      ? { source, plannedDate: date, amount: plannedSaveAmount, notes }
+      : null);
+    if (savings) {
       insertSavingsPlan.run(
         result.lastInsertRowid,
-        m['Source'] || 'Unknown',
-        m['Expected Date'] || new Date().toISOString().split('T')[0],
-        plannedSaveAmount,
-        m['Notes'] || null
+        savings.source,
+        savings.plannedDate,
+        savings.amount,
+        savings.notes
       );
     }
   }
 }
 
 // Import Payables
-const payables = getSheetData('Payables');
 if (payables.length > 0) {
   console.log(`📉 Importing ${payables.length} payables...`);
   const insertPay = db.prepare(`
-    INSERT INTO payables (source, pay_date, amount, notes) VALUES (?, ?, ?, ?)
+    INSERT INTO payables (source, pay_date, amount, notes, expense_group, scope, series_id, series_frequency)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  for (const p of payables) {
+  for (const { item, expenseGroup, scope, seriesId, seriesFrequency } of payables) {
     insertPay.run(
-      p['Pay To'] || 'Unknown',
-      p['Due Date'] || new Date().toISOString().split('T')[0],
-      parseFloat(p['Amount']) || 0,
-      p['Notes'] || null
+      item['Pay To'] || 'Unknown',
+      item['Due Date'] || new Date().toISOString().split('T')[0],
+      parseFloat(item.Amount) || 0,
+      item.Notes || null,
+      expenseGroup,
+      scope,
+      seriesId,
+      seriesFrequency
     );
   }
 }
@@ -452,17 +468,19 @@ const aubPensionRow = longTermSavingsSheet.find((row) => row['Account'] === 'AUB
 const cashSavingsRow = longTermSavingsSheet.find((row) =>
   ['Current cash savings', 'Cash savings'].includes(row['Account'])
 );
-if (aubPensionRow || cashSavingsRow) {
+if (aubPensionRow || cashSavingsRow || cashSavings) {
   console.log(`🏦 Importing current savings data...`);
   db.prepare(`
     UPDATE long_term_savings
     SET aub_pension_amount = ?,
         cash_savings_amount = ?,
+        cash_savings_locations = ?,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = 1
   `).run(
     parseFloat(aubPensionRow?.['Amount']) || 0,
-    parseFloat(cashSavingsRow?.['Amount']) || 0
+    cashSavings?.total ?? (parseFloat(cashSavingsRow?.['Amount']) || 0),
+    cashSavings ? JSON.stringify(cashSavings.locations) : null
   );
 }
 

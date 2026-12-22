@@ -25,3 +25,30 @@ test('expense group migration preserves entries and classifies only existing exp
   }
   assert.throws(() => sqlite.prepare('UPDATE transactions SET expense_group = ? WHERE id = 1').run('other'), /CHECK constraint/);
 });
+
+test('payable expense group migration preserves scheduled payments and defaults to Usual', (t) => {
+  const sqlite = new DatabaseSync(':memory:');
+  t.after(() => sqlite.close());
+  sqlite.exec(readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
+  sqlite.exec("INSERT INTO payables (source, pay_date, amount) VALUES ('Existing bill', '2026-11-25', 25)");
+  const before = sqlite.prepare('SELECT * FROM payables').get();
+  sqlite.exec(readFileSync(new URL('../migrations/0016_payable_expense_group.sql', import.meta.url), 'utf8'));
+  const { expense_group, ...after } = sqlite.prepare('SELECT * FROM payables').get();
+  assert.equal(expense_group, 'usual');
+  assert.deepEqual(after, { ...before });
+  assert.throws(() => sqlite.exec("UPDATE payables SET expense_group = 'other'"), /CHECK constraint/);
+});
+
+test('payable scope migration keeps older bills personal', (t) => {
+  const sqlite = new DatabaseSync(':memory:');
+  t.after(() => sqlite.close());
+  for (const file of ['0001_initial.sql', '0016_payable_expense_group.sql']) {
+    sqlite.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+  }
+  sqlite.exec("INSERT INTO payables (source, pay_date, amount, expense_group) VALUES ('Existing bill', '2026-11-25', 25, 'charity')");
+  sqlite.exec(readFileSync(new URL('../migrations/0017_payable_scope.sql', import.meta.url), 'utf8'));
+  const { scope, expense_group } = sqlite.prepare('SELECT scope, expense_group FROM payables').get();
+  assert.equal(scope, 'personal');
+  assert.equal(expense_group, 'charity');
+  assert.throws(() => sqlite.exec("UPDATE payables SET scope = 'other'"), /CHECK constraint/);
+});

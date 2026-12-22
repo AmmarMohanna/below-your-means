@@ -1,3 +1,4 @@
+import { mockFeed } from './mock-feed.mjs';
 import { createHmac } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 
@@ -10,7 +11,7 @@ async function setup(page) {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
-    if (pathname === '/api/transactions' && request.method() === 'GET') return route.fulfill({ json: state.entries });
+    if (pathname === '/api/transactions' && request.method() === 'GET') return route.fulfill({ json: mockFeed(request, state.entries) });
     if (pathname === '/api/transactions' && request.method() === 'POST') {
       const body = request.postDataJSON();
       state.writes.push(body);
@@ -43,14 +44,16 @@ test('visible expense choices save each group and retain it after reload', async
     await page.getByRole('button', { name: 'Add entry', exact: true }).click();
     const row = page.locator('article').filter({ hasText: `${label} purchase` });
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: `${label} purchase`, exact: true }).click();
+    await expect(row.getByText(label, { exact: true })).toBeVisible();
+    await row.getByRole('button', { name: `${label} purchase ${label}`, exact: true }).click();
     await expect(row).toContainText(`${label} · Other`);
     expect(state.writes.at(-1)).toMatchObject({ expense_group: label.toLowerCase(), scope: 'personal', type: 'expense' });
     await expect(form.getByRole('button', { name: 'Usual', exact: true })).toHaveAttribute('aria-pressed', 'true');
   }
   await page.reload();
   const charity = page.locator('article').filter({ hasText: 'Charity purchase' });
-  await charity.getByRole('button', { name: 'Charity purchase', exact: true }).click();
+  await expect(charity.getByText('Charity', { exact: true })).toBeVisible();
+  await charity.getByRole('button', { name: 'Charity purchase Charity', exact: true }).click();
   await expect(charity).toContainText('Charity · Other');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -87,4 +90,130 @@ test('business expenses hide groups and save without a group', async ({ page }) 
   const row = page.locator('article').filter({ hasText: 'Office supplies' });
   await row.getByRole('button', { name: 'Office supplies Business', exact: true }).click();
   await expect(row).not.toContainText(/Usual|Luxury|Charity/);
+});
+
+test('manual entry saves its exact values and refreshes the list', async ({ page }) => {
+  const state = await setup(page);
+  const selectedDate = await page.getByLabel('Selected date', { exact: true }).inputValue();
+  await expect(page.getByRole('button', { name: 'Record an entry' })).toHaveCount(0);
+  await page.getByLabel('Amount in US dollars', { exact: true }).fill('300.50');
+  await page.getByLabel('Description', { exact: true }).fill('manual consulting income');
+  await expect(page.getByLabel('Description', { exact: true })).toHaveValue('Manual consulting income');
+  await page.getByRole('button', { name: 'Income', exact: true }).click();
+  await page.getByRole('button', { name: 'Business', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Manual consulting income Business', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Daily totals')).toContainText('Received $300.50');
+  await expect(page.getByLabel('Amount in US dollars', { exact: true })).toHaveValue('');
+  expect(state.writes).toHaveLength(1);
+  expect(state.writes[0]).toMatchObject({ amount: 300.5, notes: 'Manual consulting income', type: 'income', scope: 'business', category: 'Income', date: selectedDate });
+});
+
+test('Today links accounts, suggests prior expenses and snoozes without refreshing entries', async ({ page }, testInfo) => {
+  const state = await setup(page);
+  const dueAt = new Date(Date.now() - 60000).toISOString();
+  const reminders = [{ id: 1, title: 'Water', is_active: 1, next_due_at: dueAt },
+    { id: 2, title: 'Walk', is_active: 1, next_due_at: dueAt }];
+  let reads = 0;
+  let reminderAction;
+  await page.route('**/api/reminders', route => {
+    if (route.request().method() === 'PUT') {
+      reminderAction = route.request().postDataJSON();
+      reminders.splice(reminders.findIndex(row => row.id === reminderAction.id), 1);
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.fulfill({ json: reminders });
+  });
+  await page.route('**/api/transactions?*', route => {
+    reads++;
+    expect(new URL(route.request().url()).searchParams.get('view')).toBe('day');
+    return route.fulfill({ json: mockFeed(route.request(), state.entries, [{ id: 7, location: 'Wallet' }]) });
+  });
+  await page.route('**/api/transactions/suggestions', route => route.fulfill({ json: [
+    { notes: 'Coffee', amount: 4.5, scope: 'personal', expense_group: 'luxury' },
+    { notes: 'Coffee meeting', amount: 35, scope: 'business', expense_group: null },
+  ] }));
+  await page.reload();
+  await expect(page.getByText('Water')).toBeVisible();
+  await page.getByLabel('Amount in US dollars').fill('6');
+  await page.getByLabel('Description', { exact: true }).fill('co');
+  await page.getByRole('button', { name: /Coffee Luxury/ }).click();
+  await expect(page.getByLabel('Amount in US dollars')).toHaveValue('6');
+  await expect(page.getByRole('button', { name: 'Luxury', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Monthly totals' })).not.toContainText('%');
+  const picker = page.getByRole('radiogroup', { name: 'Pay from' });
+  await picker.getByRole('radio', { name: 'Wallet' }).check();
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await expect(page.getByText('Entry added.')).toBeVisible();
+  expect(state.writes[0]).toMatchObject({ account_id: 7, amount: 6, notes: 'Coffee', expense_group: 'luxury' });
+  await expect(picker.getByRole('radio', { name: /None/ })).toBeChecked();
+  await page.screenshot({ path: testInfo.outputPath('today.png'), fullPage: true });
+  const previous = reads;
+  await page.getByRole('button', { name: 'Snooze 15 min' }).first().click();
+  await expect(page.getByText('Water')).toHaveCount(0);
+  expect(reminderAction).toMatchObject({ action: 'snooze', dueAt, minutes: 15 });
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByText('Walk')).toHaveCount(0);
+  expect(reminderAction.action).toBe('done');
+  expect(reads).toBe(previous);
+  await page.getByLabel('Description', { exact: true }).fill('co');
+  await page.getByRole('button', { name: /Coffee meeting/ }).click();
+  await expect(page.getByLabel('Amount in US dollars')).toHaveValue('35');
+  await page.getByLabel('Amount in US dollars').fill('40');
+  await expect(page.getByRole('button', { name: 'Business', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Expense group' })).toHaveCount(0);
+});
+
+test('Current accounts scroll in one row and keep the selection across History', async ({ page }) => {
+  const state = await setup(page);
+  const accounts = [{ id: 8, location: 'Cash' }, { id: 9, location: 'Card' },
+    { id: 10, location: 'My business account with a long name' }];
+  await page.route('**/api/transactions?*', route => route.fulfill({ json: mockFeed(route.request(), state.entries, accounts) }));
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.reload();
+  await page.getByLabel('Amount in US dollars').fill('64.20');
+  await page.getByRole('button', { name: 'Income', exact: true }).click();
+  const picker = page.getByRole('radiogroup', { name: 'Deposit into' });
+  const radios = picker.getByRole('radio');
+  await expect(radios).toHaveCount(accounts.length + 1);
+  await expect(picker.getByRole('button')).toHaveCount(0);
+  expect(await radios.evaluateAll(items => items.map(item => item.value))).toEqual(['', '8', '9', '10']);
+  expect(await radios.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size)).toBe(1);
+  const none = picker.getByRole('radio', { name: /None/ });
+  await none.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(picker.getByRole('radio', { name: 'Cash' })).toBeChecked();
+  await page.keyboard.press('ArrowRight');
+  await expect(picker.getByRole('radio', { name: 'Card' })).toBeChecked();
+  const bank = picker.getByRole('radio', { name: accounts[2].location });
+  await page.keyboard.press('ArrowRight');
+  await expect(none).not.toBeInViewport();
+  await expect(bank).toBeInViewport();
+  await expect(bank).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add entry' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  await expect(bank).toBeChecked();
+  await expect(bank).toBeInViewport();
+  await expect(page.getByLabel('Amount in US dollars')).toHaveValue('64.20');
+  await page.getByRole('button', { name: 'Add entry' }).click();
+  await expect(page.getByText('Entry added.')).toBeVisible();
+  const reset = page.getByRole('radiogroup', { name: 'Pay from' }).getByRole('radio', { name: /None/ });
+  await expect(reset).toBeChecked();
+  await expect(reset).toBeInViewport();
+  expect(state.writes[0]).toMatchObject({ account_id: 10, type: 'income', amount: 64.2 });
+});
+
+test('a failed entry load does not show false totals or allow a payment with missing accounts', async ({ page }) => {
+  const state = await setup(page);
+  await page.route('**/api/transactions?*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.reload();
+  await expect(page.getByText(/Could not load your entries/)).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Monthly totals' })).toHaveCount(0);
+  await page.getByLabel('Amount in US dollars').fill('7');
+  await expect(page.getByRole('button', { name: 'Add entry' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('button', { name: 'Add entry' })).toBeEnabled();
+  expect(state.writes).toHaveLength(0);
 });

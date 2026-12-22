@@ -1,91 +1,130 @@
-.container{min-height:100dvh;max-width:var(--app-max-width);margin:0 auto;padding:var(--page-top-space) var(--page-gutter) var(--page-bottom-space)}
-.loading{min-height:80dvh;display:grid;place-items:center;color:var(--text-muted)}
-.entryCard,.reminderPanel{background:var(--card-solid);border:1px solid var(--border);border-radius:18px;padding:20px;margin-bottom:18px;min-width:0}
-.entryCard{display:grid;gap:18px}
-.entryFields{display:grid;gap:14px;min-width:0}
-.entryActions{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:10px;align-items:start}
-.segmented{display:flex;gap:6px}
-.segment{min-height:44px;padding:0 16px;border:0;border-radius:9px;background:transparent;color:var(--text-secondary);cursor:pointer;font-size:14px}
-.segmentActive{background:var(--primary-light);color:var(--primary-strong)}
-.entryChoices{display:grid;gap:10px}
-.entryChoices .segmented,.expenseGroup .segmented{padding:4px;border:1px solid var(--border);border-radius:13px;background:var(--bg)}
-.entryChoices .segment,.expenseGroup .segment{flex:1;min-width:0;padding:0 10px}
-.entryChoices .segmentActive,.expenseGroup .segmentActive{background:var(--primary-light);font-weight:600}
-.segment:disabled{opacity:.6;cursor:default}
-@media(min-width:320px){.entryChoices{grid-template-columns:1fr 1fr;gap:8px}.entryChoices .segmented{gap:2px;padding:3px}.entryChoices .segment{padding:0 2px;font-size:13px}}
-@media(min-width:560px){.entryChoices{grid-template-columns:1fr 1fr;gap:16px}.entryChoices .segment{font-size:14px}}
-.amountInputWrap{display:flex;align-items:center;gap:12px;min-width:0;margin:4px 0}
-.currency{font-size:28px;color:var(--text-muted)}
-.amountInput{width:100%;min-width:0;min-height:62px;background:transparent;border:0;padding:0;color:var(--text-primary);font-size:48px;font-weight:500;letter-spacing:-1.5px;font-variant-numeric:tabular-nums}
-.textInput{width:100%;min-width:0;min-height:48px;padding:10px 0;background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;font-size:16px;color:var(--text-primary)}
-.textInput::placeholder,.amountInput::placeholder{color:var(--text-muted);opacity:1}
-.scopeInput,.dateInputWrap{min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--field-bg);color:var(--text-primary);font-size:16px;max-width:58%}
-.dateInputWrap{position:relative;display:grid;place-items:center;min-width:88px;max-width:42%;font-size:14px}
-.dateInput{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
-.dateInput::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.dateInputWrap:focus-within{outline:2px solid var(--primary);outline-offset:3px}
-.saveButton{min-height:48px;width:100%;border:0;border-radius:13px;background:var(--primary);color:var(--on-primary,#fff);font-size:16px;font-weight:500;cursor:pointer}
-.saveButton:disabled{opacity:.6;cursor:not-allowed}
-.summaryStrip{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:0 4px}
-.summaryMonth{grid-column:1/-1;margin-bottom:-10px;color:var(--text-secondary);font-size:13px}
-.summaryLabel{display:block;font-size:12px;color:var(--text-muted)}
-.summaryValue{display:block;font-size:24px;font-weight:500;margin-top:4px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.notice{font-size:13px;color:var(--primary-strong);margin:0}
-.dayHeader{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
-.dayHeader h2{font-size:16px;font-weight:500;margin:0;white-space:nowrap}
-.dayTotals{display:flex;flex-wrap:wrap;gap:4px 12px;min-width:0;color:var(--text-muted);font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.selectionToggle{min-height:44px;padding:0 8px;border:0;background:transparent;color:var(--text-secondary);font-size:13px;cursor:pointer}
-.transactionCard{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
-.transactionCard:last-child{border-bottom:0;padding-bottom:0}
-.selecting{grid-template-columns:44px minmax(0,1fr) auto;gap:8px}
-.selectCircle{width:44px;height:44px;border:1px solid var(--border-strong);background:var(--field-bg);border-radius:13px;color:var(--primary);cursor:pointer}
-.selectCircle[aria-pressed=true]{background:var(--primary-light);border-color:var(--primary)}
-.transactionToggle{min-width:0;min-height:44px;border:0;padding:4px 0;background:transparent;text-align:left;color:var(--text-primary);cursor:pointer}
-.transactionToggle:disabled{cursor:default}
-.transactionTitle{display:block;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
-.transactionMeta,.transactionDetail{font-size:12px;color:var(--text-muted);line-height:1.5}
-.transactionMeta{display:block;margin-top:3px}
-.transactionAmount{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
-.amountIncome{color:var(--primary-strong)}
-.transactionDetail{grid-column:1/-1}
-.emptyState{padding:18px 0 4px;margin:0;font-size:14px;color:var(--text-muted)}
-.bulkBar{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:8px 0;font-size:13px}
-.bulkDeleteButton{min-height:44px;border:0;border-radius:9px;padding:0 12px;color:var(--danger);background:var(--danger-light);cursor:pointer}
-.reminderPanel summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;font-size:14px;list-style:none}
-.reminderPanel summary::-webkit-details-marker{display:none}
-.reminderPanel summary::after{content:"";width:8px;height:8px;border-right:1.5px solid var(--text-muted);border-bottom:1.5px solid var(--text-muted);transform:rotate(45deg);flex-shrink:0;margin:0 4px 4px}
-.reminderPanel[open] summary::after{transform:rotate(225deg);margin-bottom:0}
-.reminderItem{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;font-size:14px;overflow-wrap:anywhere}
-.reminderActions{display:flex;gap:6px;flex-shrink:0}
-.secondaryButton{min-height:44px;border:1px solid var(--border);border-radius:9px;padding:0 12px;background:var(--field-bg);color:var(--text-primary);cursor:pointer;font-size:13px}
-.error{padding:12px;background:var(--danger-light);color:var(--danger);border-radius:13px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:16px;font-size:14px}
-.error button{min-height:44px;border:1px solid currentColor;padding:0 12px;background:transparent;color:inherit;border-radius:8px;cursor:pointer}
-@media(min-width:800px){.container{max-width:820px}.entryCard{padding:24px}}
-@media(max-width:430px){.container{padding-top:18px}.entryCard,.reminderPanel{padding:16px}.reminderItem{flex-wrap:wrap}.reminderActions{margin-left:auto}.transactionCard{gap:10px}.selecting{gap:6px}.selecting .transactionTitle{font-size:13px}.selecting .transactionAmount{font-size:13px}}
-@media(max-width:430px){.entryFields{gap:10px}.entryCard{gap:12px}.amountInputWrap{margin:0}.amountInput{min-height:48px;font-size:42px}.summaryStrip{gap:14px}}
+.container { min-height: 100dvh; max-width: var(--app-max-width); margin: 0 auto; padding: var(--page-top-space) var(--page-gutter) var(--page-bottom-space); }
+.loading { min-height: 80dvh; display: grid; place-items: center; color: var(--label-2); font-size: 15px; }
 
-.daySection{margin-top:26px;min-width:0}
-.historyHeader{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
-.viewSwitch{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--field-bg);border:1px solid var(--border)}
-.viewSwitch button{min-height:44px;padding:0 20px;border:0;border-radius:9px;background:transparent;color:var(--text-secondary);font-size:14px;cursor:pointer}
-.viewSwitch button[aria-pressed=true]{background:var(--primary-light);color:var(--primary-strong);font-weight:600}
-.historyFilter{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin-bottom:16px;font-size:13px;color:var(--text-muted)}
-.historyFilter select{min-width:0;max-width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:13px;background:var(--card-solid);color:var(--text-primary);font-size:16px}
-.dateNavigation{display:flex;justify-content:center;align-items:center;gap:8px;margin-block:20px}
-.dateArrow,.todayButton{display:grid;place-items:center;height:44px;min-height:44px;flex-shrink:0;border:1px solid var(--border);border-radius:13px;background:var(--card-solid);color:var(--text-primary);cursor:pointer}
-.dateArrow{width:44px;padding:0}
-.todayButton{min-width:64px;padding:0 10px;font-size:14px}
-.dateArrow:disabled,.todayButton:disabled{opacity:.4;cursor:default}
-.browseDate{position:relative;display:flex;align-items:center;justify-content:center;height:44px;min-width:112px;flex-shrink:0;padding:8px 10px;border:1px solid var(--border);border-radius:13px;background:var(--card-solid);font-size:14px;color:var(--text-primary);white-space:nowrap}
-.browseDate:focus-within{outline:2px solid var(--primary);outline-offset:3px}
-@media(max-width:359px){.dateNavigation{gap:4px}.browseDate{min-width:96px;padding-inline:4px;font-size:13px}.todayButton{min-width:52px;padding-inline:6px;font-size:13px}}
-.dayGroup+.dayGroup{margin-top:24px}
-.loadEarlier{width:100%;min-height:48px;margin-top:20px;border:1px solid var(--border);border-radius:12px;background:var(--card-solid);color:var(--primary-strong);font-size:14px;cursor:pointer}
-.dayHeader{margin-bottom:12px}
-.transactionList{background:var(--card-solid);border-radius:18px;padding:0 16px}
-.transactionCard{padding:12px 0;min-height:72px}
-.transactionCard:last-child{padding-bottom:12px}
-.transactionTitle{font-size:16px}
-.transactionAmount{font-size:15px}
-.emptyState{padding:24px 0}
-@media(min-width:800px){.container{max-width:var(--app-max-width)}}
+/* ── This month, at a glance ── */
+.summaryStrip { display: grid; gap: 6px; padding: 14px 18px; border-radius: var(--radius-group); color: white; background: var(--forest); }
+.meansTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.summaryMonth { color: #e1f8ec; font-size: 13px; font-weight: 600; }
+.meansFigures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 106px), 1fr)); gap: 12px; }
+.meansFigure { min-width: 0; }
+.summaryLabel { display: block; color: #e1f8ec; font-size: 13px; }
+.summaryValue { display: block; margin-top: 1px; font-family: var(--font-rounded); font-size: clamp(20px, 6.7vw, 28px); font-weight: 600; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.meansIncome .summaryValue { color: var(--mint); }
+
+/* ── Day picker ── */
+.dateNavigation { display: flex; justify-content: center; align-items: center; gap: 6px; margin-block: 8px; }
+.dateCapsule { display: flex; align-items: center; min-width: 0; border-radius: 99px; background: var(--group); }
+.dateArrow, .todayButton { display: grid; place-items: center; height: 44px; min-height: 44px; flex-shrink: 0; border: 0; background: transparent; color: var(--tint); cursor: pointer; }
+.dateArrow { width: 44px; padding: 0; border-radius: 50%; }
+.dateArrow:disabled { color: var(--label-3); opacity: .5; cursor: default; }
+.todayButton { min-width: 64px; padding: 0 12px; border-radius: 99px; font-size: 16px; font-weight: 500; }
+.todayButton:disabled { color: var(--label-3); cursor: default; }
+.todayButtonCurrent { font-weight: 500; }
+.browseDate { position: relative; display: flex; align-items: center; justify-content: center; height: 44px; min-width: 116px; flex-shrink: 0; padding: 0 6px; color: var(--label); font-size: 16px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.browseDate:focus-within { outline: 2px solid var(--tint); outline-offset: 2px; border-radius: 8px; }
+.dateInput { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.dateInput::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.scopeInput { min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-control); background: var(--fill); font-size: 17px; }
+
+/* ── Composer ── */
+.entryCard { display: grid; gap: 12px; min-width: 0; margin-bottom: 0; padding: 10px 14px 12px; border-radius: var(--radius-group); background: var(--group); }
+.entryFields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.entryChoices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+/* iOS segmented control */
+.segmented { display: flex; gap: 2px; min-width: 0; padding: 2px; border-radius: 10px; background: var(--fill); }
+.segment { flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; color: var(--label); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.segmentActive { background: var(--group); color: var(--tint-strong); font-weight: 650; box-shadow: 0 1px 4px #123c2a22; }
+.segment:disabled { opacity: .5; cursor: default; }
+
+.amountInputWrap { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 2px; }
+.currency { flex-shrink: 0; color: var(--label-2); font-family: var(--font-rounded); font-size: 32px; font-weight: 500; }
+.amountInput { width: 100%; min-width: 0; min-height: 52px; padding: 0; border: 0; background: transparent; color: var(--label); font-family: var(--font-rounded); font-size: 44px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; caret-color: var(--tint); }
+.amountInput:focus-visible, .textInput:focus-visible { border-radius: 5px; }
+.textInput { width: 100%; min-width: 0; min-height: 44px; padding: 10px 0; border: 0; border-bottom: .5px solid var(--separator-strong); border-radius: 0; background: transparent; color: var(--label); font-size: 17px; }
+.textInput:focus { border-bottom-color: var(--tint); }
+.textInput::placeholder, .amountInput::placeholder { color: var(--label-3); opacity: 1; }
+.expenseGroup { margin-top: 2px; }
+
+.saveButton { min-height: 50px; width: 100%; border: 0; border-radius: 12px; background: var(--tint); color: #fff; font-size: 17px; font-weight: 600; cursor: pointer; }
+.saveButton:disabled { color: var(--label-3); background: var(--fill); cursor: not-allowed; }
+.notice { margin: 0; color: var(--tint-strong); font-size: 14px; }
+.error { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 16px; padding: 12px 14px; border-radius: var(--radius-group); background: var(--red-soft); color: var(--red); font-size: 15px; }
+.entryCard .error { margin-bottom: 0; }
+.error button { min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-control); background: transparent; color: inherit; font-weight: 600; cursor: pointer; }
+
+/* ── Due reminders ── */
+.reminderPanel { margin-bottom: 18px; padding: 10px 16px 4px; border-radius: var(--radius-group); background: var(--group); }
+.reminderTitle { display: flex; align-items: center; gap: 7px; color: var(--tint-strong); font-size: 15px; font-weight: 650; padding-bottom: 4px; }
+.reminderItem { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 0; border-top: 1px solid var(--separator); font-size: 16px; overflow-wrap: anywhere; }
+.reminderActions { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
+.reminderActions button { min-height: 44px; padding: 0 9px; color: var(--tint-strong); border: none; background: none; font-size: 14px; font-weight: 550; }
+.reminderActions button:last-child { background: var(--tint); color: white; border-radius: 12px; padding: 0 14px; }
+.reminderActions button:disabled { opacity: .5; }
+.suggestions { border-radius: 12px; overflow: hidden; background: var(--tint-soft); }
+.suggestions button { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: 9px; text-align: left; width: 100%; padding: 8px 11px; min-height: 46px; background: transparent; border: 0; color: var(--label); overflow-wrap: anywhere; }
+.suggestions button + button { border-top: 1px solid var(--separator); }
+.suggestions button:focus-visible { outline-offset: -2px; }
+.suggestions svg, .suggestions small { color: var(--tint-strong); }
+
+/* ── Entries list ── */
+.daySection { margin-top: 14px; min-width: 0; }
+.historyHeader { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.viewSwitch { display: flex; gap: 2px; min-width: 180px; padding: 2px; border-radius: 10px; background: var(--fill); }
+.viewSwitch button { flex: 1; min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: transparent; color: var(--label); font-size: 14px; font-weight: 500; cursor: pointer; }
+.viewSwitch button[aria-pressed=true] { background: var(--group); color: var(--tint-strong); font-weight: 650; box-shadow: 0 1px 4px #123c2a22; }
+.selectionToggle { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--tint); font-size: 17px; cursor: pointer; }
+.selectionToggleOn { font-weight: 600; }
+.historyFilter { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 18px; padding: 4px 6px 4px 16px; border-radius: var(--radius-group); background: var(--group); color: var(--label); font-size: 17px; }
+.historyFilter select { min-width: 0; max-width: 100%; min-height: 44px; padding-block: 8px; border: 0; border-radius: var(--radius-control); background-color: transparent; color: var(--label-2); font-size: 17px; text-align: right; }
+.bulkBar { position: sticky; top: 8px; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 14px; padding: 4px 6px 4px 16px; border-radius: var(--radius-group); background: var(--group); box-shadow: var(--shadow-float); font-size: 15px; font-weight: 600; }
+.bulkDeleteButton { min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-control); color: var(--red); background: transparent; font-size: 16px; font-weight: 600; cursor: pointer; }
+.bulkDeleteButton:disabled { opacity: .5; }
+
+.timeline { display: grid; gap: 22px; }
+.dayGroup { min-width: 0; }
+.dayHeader { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-bottom: 6px; padding-inline: 16px; }
+.dayHeader h2 { margin: 0; color: var(--label); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.dayTotals { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; color: var(--label-2); font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dayTotal { white-space: nowrap; }
+.transactionList { padding-left: 16px; border-radius: var(--radius-group); background: var(--group); }
+.transactionCard { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 56px; padding: 8px 16px 8px 0; }
+.transactionCard + .transactionCard { border-top: .5px solid var(--separator); }
+.selecting { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; }
+.selectedRow { background: transparent; }
+.selectCircle { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -10px; border: 0; background: transparent; color: transparent; font-size: 0; cursor: pointer; }
+.selectCircle::before { content: ""; width: 22px; height: 22px; border: 1.5px solid var(--label-3); border-radius: 50%; box-sizing: border-box; }
+.selectCircle[aria-pressed=true]::before { border: 0; background: var(--tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.transactionToggle { min-width: 0; min-height: 44px; padding: 2px 0; border: 0; background: transparent; color: var(--label); text-align: left; cursor: pointer; }
+.transactionToggle:disabled { cursor: default; }
+.transactionTitle { display: block; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.transactionMeta, .transactionDetail { color: var(--label-2); font-size: 13px; line-height: 1.4; }
+.transactionMeta { display: block; margin-top: 1px; }
+.transactionAmount { font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amountIncome { color: var(--tint); }
+.dayTotals .amountIncome { color: var(--tint-strong); }
+.transactionDetail { grid-column: 1 / -1; margin-top: -6px; padding-bottom: 4px; }
+.selecting .transactionDetail { grid-column: 2 / -1; }
+.emptyState { margin: 0; padding: 16px 16px 16px 0; color: var(--label-2); font-size: 15px; }
+.daySection > .emptyState { padding-left: 16px; }
+.loadEarlier { width: 100%; min-height: 50px; margin-top: 18px; border: 0; border-radius: var(--radius-group); background: var(--group); color: var(--tint); font-size: 17px; cursor: pointer; }
+
+/* Wide screens: compose on the left, entries beside it. */
+.composeColumn { min-width: 0; }
+@media (max-width: 430px) {
+  .reminderItem { flex-wrap: wrap; }
+  .reminderActions { margin-left: auto; }
+}
+@media (max-width: 359px) {
+  .entryChoices { gap: 6px; grid-template-columns: 1fr; }
+  .entryChoices .segment { padding-inline: 2px; font-size: 13px; }
+  .dateNavigation { gap: 2px; }
+  .dateArrow { width: 44px; }
+  .browseDate { min-width: 104px; font-size: 15px; }
+  .todayButton { min-width: 54px; padding-inline: 6px; }
+  .summaryValue { font-size: 21px; }
+}
+@media (min-width: 1200px) {
+  .container { max-width: 1120px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; align-content: start; }
+  .container > header, .container > .error { grid-column: 1 / -1; }
+  .daySection { margin-top: 0; }
+}

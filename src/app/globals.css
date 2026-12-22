@@ -1,67 +1,113 @@
-/* Shared surfaces and semantic colors across every app area. */
+/*
+ * BelowYourMeans — quiet, iOS-native surfaces.
+ * Grouped-background canvas, white inset groups, hairline separators, forest and mint accents.
+ */
 :root, .appChrome {
-  --page-canvas:#f2f3f5; --page-accent:#076f63; --page-accent-strong:#075d53;
-  --page-tint:#e5f2ee; --page-panel:#fff; --page-field:#fff;
-  --page-ink:#181d20; --page-secondary:#596269; --page-muted:#667179;
-  --page-border:#e0e4e6; --page-border-strong:#a6b2b8; --page-on-accent:#fff;
-  --primary:var(--page-accent); --primary-strong:var(--page-accent-strong); --primary-dark:var(--page-accent-strong); --primary-light:var(--page-tint);
-  --accent:var(--page-accent); --accent-light:var(--page-tint); --on-primary:var(--page-on-accent);
-  --bg:var(--page-canvas); --bg-strong:var(--page-tint); --card-bg:var(--page-panel); --card-solid:var(--page-panel); --field-bg:var(--page-field);
-  --text-primary:var(--page-ink); --text-secondary:var(--page-secondary); --text-muted:var(--page-muted);
-  --border:var(--page-border); --border-strong:var(--page-border-strong);
-  --danger:#b3342d; --danger-light:#fbe8e4; --warning:#855814; --warning-light:#fbf0d7;
-  --shadow-soft:none; --shadow-card:none; --app-max-width:880px;
-  --page-gutter:clamp(16px,4vw,32px); --page-top-space:24px; --page-bottom-space:calc(120px + env(safe-area-inset-bottom));
+  /* Apple-style semantic palette (light) */
+  --canvas: #f2f7f4;              /* systemGroupedBackground */
+  --group: #ffffff;               /* secondarySystemGroupedBackground */
+  --fill: rgb(37 103 77 / 9%); /* tertiarySystemFill: segmented tracks, steppers */
+  --fill-strong: rgb(37 103 77 / 17%);
+  --label: #15382d;
+  --label-2: #4d675d;
+  --label-3: #5d736a;             /* secondary controls and placeholders */
+  --separator: rgb(36 81 62 / 15%);
+  --separator-strong: rgb(36 81 62 / 31%);
+
+  --tint: #08734e;                /* evergreen */
+  --tint-strong: #075639;
+  --tint-soft: #dff5e8;
+  --red: #af332e;
+  --red-soft: #fbeceb;
+  --orange: #c98a1b;
+  --orange-ink: #8a5d0c;
+  --orange-soft: #fbf3e2;
+  --teal: #13766f;
+  --leaf: #4b7337;
+  --forest: linear-gradient(115deg, #073e31, #096146 65%, #10724f);
+  --mint: #bcffdb;
+  --gray-soft: #edf2ef;
+
+  --radius-group: 19px;
+  --radius-control: 10px;
+  --shadow-float: 0 8px 28px rgb(0 0 0 / 10%), 0 1px 3px rgb(0 0 0 / 6%);
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --font-rounded: ui-rounded, -apple-system, "SF Pro Rounded", BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+
+  --app-max-width: 760px;
+  --safe-side: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --page-gutter: max(clamp(16px, 4vw, 32px), calc(8px + var(--safe-side)));
+  --page-top-space: calc(18px + env(safe-area-inset-top, 0px));
+  --page-bottom-space: calc(108px + var(--safe-bottom));
+
+  /* Names used across modules */
+  --page-canvas: var(--canvas); --page-accent: var(--tint); --page-accent-strong: var(--tint-strong);
+  --page-tint: var(--tint-soft); --page-panel: var(--group); --page-field: var(--group);
+  --page-ink: var(--label); --page-secondary: var(--label-2); --page-muted: var(--label-2);
+  --page-border: var(--separator); --page-border-strong: var(--separator-strong); --page-on-accent: #fff;
+  --primary: var(--tint); --primary-strong: var(--tint-strong); --primary-dark: var(--tint-strong); --primary-light: var(--tint-soft);
+  --accent: var(--tint); --accent-light: var(--tint-soft); --on-primary: #fff;
+  --bg: var(--canvas); --bg-strong: var(--tint-soft); --card-bg: var(--group); --card-solid: var(--group); --field-bg: var(--group);
+  --text-primary: var(--label); --text-secondary: var(--label-2); --text-muted: var(--label-2);
+  --border: var(--separator); --border-strong: var(--separator-strong);
+  --danger: var(--red); --danger-light: var(--red-soft); --warning: var(--orange-ink); --warning-light: var(--orange-soft);
+  --shadow-soft: none; --shadow-card: none;
 }
+
 * { box-sizing: border-box; padding: 0; margin: 0; }
-html { font-size: 16px; color-scheme: only light; background: var(--bg); }
-body { min-width: 280px; min-height: 100vh; margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; color: var(--text-primary); background: var(--bg); line-height: 1.45; }
-.appChrome { min-height: 100vh; min-height: 100svh; background: var(--bg); color: var(--text-primary); }
+html { font-size: 16px; color-scheme: only light; background: var(--canvas); -webkit-text-size-adjust: 100%; }
+body {
+  min-width: 280px; min-height: 100vh; margin: 0;
+  font-family: var(--font); letter-spacing: -.01em;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  color: var(--label); background: var(--canvas); line-height: 1.4;
+}
+.appChrome { min-height: 100vh; min-height: 100svh; background: var(--canvas); color: var(--label); }
 a { color: inherit; text-decoration: none; }
-button, input, select, textarea { font: inherit; -webkit-tap-highlight-color: transparent; }
-input, select, textarea { font-size: 16px; color: var(--text-primary); }
+button, input, select, textarea { font: inherit; letter-spacing: inherit; -webkit-tap-highlight-color: transparent; }
+input, select, textarea { font-size: 17px; color: var(--label); }
+
 /* Keep native selection behavior while reserving space for the arrow. */
 select:not([multiple]):not([size]), select:not([multiple])[size="1"] {
-  -webkit-appearance: none;
-  appearance: none;
-  min-height: 44px;
-  min-width: 0;
-  max-width: 100%;
-  padding-inline: 12px 40px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m5 7.5 5 5 5-5' stroke='%23667179' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-position: right 12px center;
-  background-size: 16px 16px;
-  background-repeat: no-repeat;
+  -webkit-appearance: none; appearance: none;
+  min-height: 44px; min-width: 0; max-width: 100%;
+  padding-inline: 12px 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='m6 8 4 4 4-4' stroke='%236c6c70' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 10px center; background-size: 16px 16px; background-repeat: no-repeat;
   cursor: pointer;
 }
-select:not([multiple]):not([size]):dir(rtl), select:not([multiple])[size="1"]:dir(rtl) {
-  background-position: left 12px center;
-}
+select:not([multiple]):not([size]):dir(rtl), select:not([multiple])[size="1"]:dir(rtl) { background-position: left 10px center; }
 select:disabled { cursor: default; }
 @media (forced-colors: active) {
-  select:not([multiple]):not([size]), select:not([multiple])[size="1"] {
-    -webkit-appearance: auto;
-    appearance: auto;
-    background-image: none;
-    padding-inline-end: 12px;
-  }
+  select:not([multiple]):not([size]), select:not([multiple])[size="1"] { -webkit-appearance: auto; appearance: auto; background-image: none; padding-inline-end: 12px; }
 }
-input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
+
+input::placeholder, textarea::placeholder { color: var(--label-3); opacity: 1; }
 button { cursor: pointer; }
+@media (hover: hover) { button:enabled:hover { filter: brightness(.96); } }
 button:disabled { cursor: default; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--tint); outline-offset: 2px;
+}
 input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 input[type="date"] { min-width: 0; }
-input, select, textarea, button, summary { scroll-margin-block: 24px 110px; }
-@media(max-width:430px) { :root, .appChrome { --page-top-space:18px; } }
+input[type="checkbox"] { accent-color: var(--tint); }
+input, select, textarea, button, summary { scroll-margin-block: 24px var(--page-bottom-space); }
 strong, input[type="number"] { font-variant-numeric: tabular-nums; }
-::selection { color: var(--on-primary); background: var(--primary); }
+::selection { color: #fff; background: var(--tint); }
+
+button, a, summary { touch-action: manipulation; }
+button, a { transition: background-color .15s ease, color .15s ease, opacity .15s ease; }
+/* iOS-style press feedback: a gentle dim instead of movement. */
+button:not(:disabled):active, a:active { opacity: .6; }
+
+@media (max-width: 430px) { :root, .appChrome { --page-top-space: calc(12px + env(safe-area-inset-top, 0px)); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
 
-button, a { touch-action:manipulation; }
-button:not(:disabled):active { transform:translateY(1px); }
-@media(min-width:1100px) { .appChrome:not([data-page="login"]) { padding-left:216px; } }
+@media (min-width: 1100px) { .appChrome:not([data-page="login"]) { padding-left: 216px; } }

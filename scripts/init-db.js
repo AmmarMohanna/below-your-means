@@ -6,6 +6,7 @@ const fs = require('fs');
 
 const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'belowyourmeans.db');
 const dataDir = path.dirname(dbPath);
+const payableExpenseGroupColumn = "expense_group TEXT NOT NULL DEFAULT 'usual' CHECK(expense_group IN ('usual', 'luxury', 'charity'))";
 
 // Create data directory if it doesn't exist
 if (!fs.existsSync(dataDir)) {
@@ -28,6 +29,7 @@ db.exec(`
     type TEXT NOT NULL CHECK(type IN ('income', 'expense')),
     scope TEXT NOT NULL DEFAULT 'personal' CHECK(scope IN ('personal', 'business')),
     expense_group TEXT DEFAULT NULL CHECK(expense_group IS NULL OR expense_group IN ('usual', 'luxury', 'charity')),
+    account_id INTEGER REFERENCES current_money(id) ON DELETE SET NULL,
     notes TEXT,
     date TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -70,7 +72,8 @@ db.exec(`
     pay_date TEXT NOT NULL,
     amount REAL NOT NULL,
     notes TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    ${payableExpenseGroupColumn}
   );
 
   CREATE TABLE IF NOT EXISTS recurring (
@@ -110,6 +113,7 @@ db.exec(`
     id INTEGER PRIMARY KEY CHECK (id = 1),
     aub_pension_amount REAL NOT NULL DEFAULT 0,
     cash_savings_amount REAL NOT NULL DEFAULT 0,
+    cash_savings_locations TEXT,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -197,6 +201,23 @@ if (!longTermSavingsColumns.some((column) => column.name === 'cash_savings_amoun
     ADD COLUMN cash_savings_amount REAL NOT NULL DEFAULT 0 CHECK(cash_savings_amount >= 0)
   `);
 }
+if (!longTermSavingsColumns.some((column) => column.name === 'cash_savings_locations')) {
+  db.exec('ALTER TABLE long_term_savings ADD COLUMN cash_savings_locations TEXT');
+}
+
+const payableColumns = db.prepare('PRAGMA table_info(payables)').all();
+const applyMigration = (file) => db.exec(fs.readFileSync(path.join(__dirname, '../migrations', file), 'utf8'));
+db.transaction(() => {
+  if (!payableColumns.some((column) => column.name === 'expense_group')) {
+    db.exec(`ALTER TABLE payables ADD COLUMN ${payableExpenseGroupColumn}`);
+  }
+  if (!payableColumns.some((column) => column.name === 'scope')) {
+    applyMigration('0017_payable_scope.sql');
+  }
+  if (!payableColumns.some((column) => column.name === 'series_id')) {
+    applyMigration('0018_account_series_membership.sql');
+  }
+})();
 
 console.log('Database initialized successfully!');
 console.log('Tables created for transactions, accounts, savings, lifestyle, and audit history.');

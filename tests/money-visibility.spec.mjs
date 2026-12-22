@@ -1,3 +1,4 @@
+import { mockFeed } from './mock-feed.mjs';
 import { createHmac } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 
@@ -29,7 +30,11 @@ async function setup(context) {
         holdings: { gold_24k_grams: 12.34, gold_21k_grams: 23.45, silver_kg: 3.45 },
         prices: { gold_24k_per_gram: 85, gold_21k_per_gram: 74.4, silver_per_kg: 950, source: 'manual' },
         values: { gold_24k: 1048.9, gold_21k: 1744.68, silver: 3277.5, total: 6071.08 },
-        longTermSavings: { aub_pension_amount: 8765.43, cash_savings_amount: 987.65 },
+        longTermSavings: {
+          aub_pension_amount: 8765.43,
+          cash_savings_amount: 987.65,
+          cash_savings_locations: [{ location: 'Home', amount: 123.45 }, { location: 'Office', amount: 864.2 }],
+        },
       },
       '/api/savings-plan': { items: [{ id: 5, source: 'Test savings', amount: 345.67, expected_amount: 2345.67, planned_date: today }], summary: { planned: 345.67, item_count: 1 } },
       '/api/analytics': {
@@ -42,7 +47,7 @@ async function setup(context) {
       },
     };
     return Object.hasOwn(responses, path) && request.method() === 'GET'
-      ? route.fulfill({ json: responses[path] })
+      ? route.fulfill({ json: path === '/api/transactions' ? mockFeed(request, responses[path]) : responses[path] })
       : route.fulfill({ status: 501, json: { error: 'Unexpected request' } });
   });
   return writes;
@@ -61,7 +66,7 @@ async function expectMasked(page) {
       node.getAttribute('value'), node.getAttribute('max'),
     ].join(' ')),
   ].join(' '));
-  expect(content).not.toMatch(/(?:1,?234\.56|2,?345\.67|432\.10?|456\.78|56\.78|345\.67|8,?765\.43|987\.65|12\.34|23\.45|3\.45|37\.2)/);
+  expect(content).not.toMatch(/(?:1,?234\.56|2,?345\.67|432\.10?|456\.78|56\.78|345\.67|8,?765\.43|987\.65|123\.45|864\.20?|12\.34|23\.45|3\.45|37\.2)/);
   expect(content).toContain(hidden);
 }
 
@@ -77,7 +82,7 @@ test('the eye button hides amounts across pages and reloads, then restores them'
   await expect(page.getByLabel('Amount in US dollars')).toBeEditable();
   await page.getByLabel('Amount in US dollars').fill('98.76');
   await expect(page.getByLabel('Amount in US dollars')).toHaveValue('98.76');
-  await expect(page.getByRole('button', { name: 'Record an entry' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add entry' })).toBeEnabled();
   await page.getByRole('button', { name: 'History', exact: true }).click();
   await expectMasked(page);
   await nav(page, 'Money').click();
@@ -96,7 +101,7 @@ test('the eye button hides amounts across pages and reloads, then restores them'
   await expectMasked(page);
   await toggle(page, 'Show amounts').click();
   await expect(page.getByText('$432.10', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('37.2% higher', { exact: false })).toBeVisible();
+  await expect(page.getByText('$100.00 more', { exact: false })).toBeVisible();
   await page.reload();
   await expect(toggle(page, 'Hide amounts')).toHaveAttribute('aria-pressed', 'false');
   expect(writes).toEqual([]);
@@ -107,7 +112,7 @@ test('all Money areas and edit fields keep financial amounts hidden', async ({ p
   await page.goto('/accounts');
   await expect(toggle(page, 'Hide amounts')).toBeEnabled();
   await toggle(page, 'Hide amounts').click();
-  for (const area of ['Current', 'Expected', 'Payables', 'Monthly', 'Savings']) {
+  for (const area of ['Current', 'Expected', 'Payables', 'Savings']) {
     await page.getByRole('button', { name: area, exact: true }).click();
     await expect(page.getByRole('heading', { name: area, exact: true })).toBeVisible();
     await expectMasked(page);
@@ -121,13 +126,19 @@ test('all Money areas and edit fields keep financial amounts hidden', async ({ p
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     }
     if (area === 'Savings') {
+      await page.getByRole('button', { name: /^Current cash savings/ }).click();
+      await expect(page.getByText('Home', { exact: true })).toBeVisible();
+      await expectMasked(page);
       await page.getByRole('button', { name: 'Edit cash savings', exact: true }).click();
       await page.getByRole('button', { name: 'Edit pension', exact: true }).click();
       await page.getByRole('button', { name: 'Edit holdings', exact: true }).click();
       await page.getByRole('button', { name: 'Manual prices', exact: true }).click();
       await expectMasked(page);
       await expect(page.getByLabel('AUB Pension balance')).toHaveValue(hidden);
-      await expect(page.getByLabel('Current cash savings balance')).toHaveValue(hidden);
+      for (const amount of await page.getByLabel('Amount (USD)', { exact: true }).all()) {
+        await expect(amount).toHaveValue(hidden);
+        await expect(amount).toBeDisabled();
+      }
     }
     await page.getByRole('button', { name: '← Money overview', exact: true }).click();
   }

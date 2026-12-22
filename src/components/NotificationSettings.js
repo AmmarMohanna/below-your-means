@@ -127,7 +127,7 @@ export default function NotificationSettings({ onBusyChange, disabled = false })
       if (failure.name !== "NotAllowedError") throw failure;
       const permission = Notification.permission;
       setStatus(permission === "denied" ? "denied" : "off");
-      if (permission !== "denied") setNotice("Notifications remain off. Tap Enable reminders again when you are ready.");
+      if (permission !== "denied") setNotice("Notifications remain off.");
       return;
     }
     setSubscription(selected);
@@ -141,44 +141,33 @@ export default function NotificationSettings({ onBusyChange, disabled = false })
     setSubscription(null);
     setStatus(config?.enabled ? (Notification.permission === "denied" ? "denied" : "off") : "unconfigured");
     setNotice(status === "outdated"
-      ? "Connection reset. Tap Enable reminders to reconnect this device."
+      ? "Connection reset."
       : "Reminder notifications are off on this device.");
   });
 
   const test = () => runAction("test", async () => {
     await sendTestPush(subscription);
-    setNotice("Test notification sent. Check your notifications.");
+    setNotice("Test notification sent.");
   });
 
   const locked = Boolean(busy) || disabled || status === "loading";
   return (
     <section id="notifications" className={styles.card} aria-labelledby="notifications-title" aria-busy={locked}>
       <div className={styles.header}>
+        <span className={styles.bell} aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg></span>
         <h2 id="notifications-title">Reminder notifications</h2>
         <span className={`${styles.status} ${status === "enabled" ? styles.enabled : ""}`}>{statusLabels[status]}</span>
       </div>
-      {status === "loading" && <p>Checking notification settings…</p>}
-      {status === "install" && <>
-        <p>On iPhone or iPad, enable notifications from the installed Home Screen app.</p>
-        <ol className={styles.instructions}>
-          <li>Open this app in Safari.</li>
-          <li>Tap Share, then Add to Home Screen.</li>
-          <li>Open BelowYourMeans from its Home Screen icon.</li>
-          <li>Open Settings, then tap Enable reminders.</li>
-        </ol>
-      </>}
-      {status === "insecure" && <p>Open this app with HTTPS to enable reminder notifications.</p>}
+      {status === "install" && <p>Safari → Share → Add to Home Screen.</p>}
+      {status === "insecure" && <p>Notifications require HTTPS.</p>}
       {status === "unsupported" && <p>{support?.isIOS
         ? "Update iOS or iPadOS to version 16.4 or later, then reopen this Home Screen app."
         : "This browser cannot receive reminder notifications. Use a browser that supports Web Push."}</p>}
-      {status === "unconfigured" && <p>Reminder notifications are not set up for this app yet. Your reminders remain available in Life.</p>}
+      {status === "unconfigured" && <p>Notifications are not configured.</p>}
       {status === "denied" && <p>{support?.isIOS
-        ? "Open device Settings → Notifications → BelowYourMeans, then enable Allow Notifications. Return here and tap Check again."
-        : "Allow notifications for this site in your browser settings. Return here and tap Check again."}</p>}
-      {status === "off" && <p>Enable notifications to receive due reminders when the app is closed.</p>}
-      {status === "enabled" && <p>Due reminders can appear when the app is closed. Device notification settings and Focus can delay alerts.</p>}
-      {status === "outdated" && <p>The app’s notification connection changed. Reset this connection, then enable reminders again.</p>}
-      {["off", "enabled", "outdated"].includes(status) && <p>Checked every five minutes. Each due reminder alerts once until Done schedules the next reminder.</p>}
+        ? "Allow notifications in device Settings → Notifications → BelowYourMeans."
+        : "Allow notifications for this site in your browser settings."}</p>}
+      {status === "outdated" && <p>Reset the notification connection.</p>}
       <div className={styles.actions}>
         {status === "off" && <button type="button" className={styles.primaryButton} onClick={enable} disabled={locked}>
           {busy === "enable" ? "Enabling…" : "Enable reminders"}
