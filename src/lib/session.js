@@ -23,7 +23,7 @@ async function digestHex(value) {
   return toHex(digest);
 }
 
-async function hmacHex(secret, message) {
+export async function hmacHex(secret, message) {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
@@ -47,14 +47,14 @@ export async function verifySecretValue(candidate, expected) {
   return timingSafeEqual(candidateDigest, expectedDigest);
 }
 
-export async function createSessionValue() {
-  const secret = process.env.SESSION_SECRET || 'default-session-secret';
-  const password = process.env.APP_PASSWORD || '';
-  return hmacHex(secret, `${SESSION_MESSAGE_PREFIX}${password}`);
+export async function createSessionValue(revision = process.env.APP_PASSWORD) {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || !revision) throw new Error('Session authentication is not configured');
+  return hmacHex(secret, `${SESSION_MESSAGE_PREFIX}${revision}`);
 }
 
-export async function verifySessionValue(sessionValue) {
+export async function verifySessionValue(sessionValue, revision) {
   if (!sessionValue) return false;
-  const expectedValue = await createSessionValue();
+  const expectedValue = await createSessionValue(revision);
   return timingSafeEqual(sessionValue, expectedValue);
 }

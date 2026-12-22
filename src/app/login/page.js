@@ -29,7 +29,7 @@ export default function Login() {
         router.push("/dashboard");
         router.refresh();
       } else {
-        setError(response.status === 401 ? "Incorrect password. Try again." : "Could not sign in. Try again.");
+        setError(response.status === 429 ? "Too many attempts. Try again in one minute." : response.status === 401 ? "Incorrect password. Try again." : "Could not sign in. Try again.");
       }
     } catch (err) {
       setError("Could not connect. Check your connection and try again.");

@@ -54,3 +54,6 @@ details.card { display: block; }
 .historyOrder ol { margin: 4px 0 0; padding-inline-start: 20px; }
 .historyOlder { display: grid; gap: 8px; justify-items: start; }
 .emptyState { padding-block: 6px; color: var(--label-2); font-size: 15px; }
+.passwordField { display: grid; gap: 6px; min-width: 0; color: var(--label); font-size: 15px; }
+.passwordField input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--separator-strong); border-radius: var(--radius-control); background: var(--canvas); color: var(--label); font-size: 17px; }
+.passwordField input:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }

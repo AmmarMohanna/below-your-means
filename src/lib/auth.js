@@ -1,3 +1,5 @@
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { matchesCredential } from './instance-password';
 import { cookies } from 'next/headers';
 import {
   createSessionValue as createSessionValueFromEnv,
@@ -8,20 +10,23 @@ import {
 const SESSION_COOKIE_NAME = 'bym_session';
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-// Simple password check - no user management, just a single password
-export async function verifyPassword(password) {
-  const correctPassword = process.env.APP_PASSWORD;
-  if (!correctPassword) {
-    console.warn('WARNING: APP_PASSWORD not set in environment variables!');
-    return false;
-  }
-  return verifySecretValue(password, correctPassword);
+export function passwordEnvironment() {
+  if (process.env.PASSWORD_SELF_SERVICE !== '1') return null;
+  const { env } = getCloudflareContext();
+  if (!env.INSTANCE_PASSWORD) throw new Error('Instance password is not configured');
+  return env;
 }
 
-// Create session cookie value (HMAC of secret + password)
-// When password changes, all sessions become invalid
+export async function verifyPassword(password) {
+  if (typeof password !== 'string') return false;
+  const env = passwordEnvironment();
+  return env
+    ? matchesCredential(password, env.INSTANCE_PASSWORD, env.PASSWORD_PEPPER)
+    : verifySecretValue(password, process.env.APP_PASSWORD);
+}
+
 export async function createSessionValue() {
-  return createSessionValueFromEnv();
+  return createSessionValueFromEnv(passwordEnvironment()?.INSTANCE_PASSWORD.revision);
 }
 
 // Check if request is authenticated (for API routes)
@@ -29,7 +34,7 @@ export async function isAuthenticated() {
   const cookieStore = await cookies();
   const session = cookieStore.get(SESSION_COOKIE_NAME);
   if (!session) return false;
-  return verifySessionValue(session.value);
+  return verifySessionValue(session.value, passwordEnvironment()?.INSTANCE_PASSWORD.revision);
 }
 
 // Check if secure cookies should be used

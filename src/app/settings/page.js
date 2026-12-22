@@ -10,6 +10,7 @@ import AppIcon from "@/components/AppIcon";
 import NotificationSettings from "@/components/NotificationSettings";
 import { disablePushOnLogout } from "@/lib/push-client";
 
+import PasswordSettings from "./PasswordSettings";
 import HistoryDetails, { formatHistoryMeta, formatHistoryTitle } from "./HistoryDetails";
 import styles from "./settings.module.css";
 
@@ -631,6 +632,7 @@ export default function Settings() {
         </details>
 
         <h2 className={styles.groupTitle}>Account</h2>
+        <PasswordSettings />
         <div className={styles.card}>
           <div className={styles.cardHeader}>
             <span className={`${styles.cardIcon} ${styles.cardIconDanger}`} aria-hidden="true"><AppIcon name="logout" size={19} /></span>

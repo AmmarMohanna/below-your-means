@@ -8,7 +8,7 @@ export const pushHandlers = createPushHandlers({
     const { env } = getCloudflareContext();
     return {
       DB: env.DB,
-      APP_PASSWORD: env.APP_PASSWORD || process.env.APP_PASSWORD,
+      APP_PASSWORD: env.INSTANCE_PASSWORD?.revision || env.APP_PASSWORD || process.env.APP_PASSWORD,
       SESSION_SECRET: env.SESSION_SECRET || process.env.SESSION_SECRET,
       VAPID_PUBLIC_KEY: env.VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY,
       VAPID_PRIVATE_KEY: env.VAPID_PRIVATE_KEY || process.env.VAPID_PRIVATE_KEY,
