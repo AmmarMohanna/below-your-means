@@ -16,7 +16,7 @@ A personal life management app designed for self-hosting. Track expenses, manage
 - Quick-add income and expenses with automatic internal categories
 - Choose **Pay from** or **Deposit into** to update a Current Money balance. Select **None** to keep the balance unchanged. Scroll horizontally to see all sources in Current.
 - Paid and Received use the same account selector. Deleting a linked entry reverses its effect on the balance.
-- Start typing a purchase description to see up to four previous purchases. A suggestion keeps any amount you already typed.
+- In **Day** or **History**, select the pencil beside an entry. Select **Save changes** to update the entry and its linked balances.
 - Use **Done** to restart a reminder interval. **Snooze 15 min** delays the current reminder without recording a completion.
 - Visible date picker, day controls, and a Today shortcut for past entries
 - History groups income and expenses by day, with a month filter and earlier entries on demand

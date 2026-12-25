@@ -47,17 +47,3 @@ export async function entryFeed(db, { view, date, month, before, today }) {
     ...(!before && { totals: totals.results[0], accounts: accounts.results, months: months?.results.map(row => row.month) ?? [] }),
   };
 }
-
-export async function expenseSuggestions(db, prefix) {
-  // Escape SQL wildcards so typing "%" or "_" matches the literal description.
-  const pattern = prefix.replace(/[!%_]/g, '!$&') + '%';
-  const result = await db.prepare(`
-    SELECT notes, scope, expense_group, amount FROM (
-      SELECT trim(notes) AS notes, scope, expense_group, amount, date, created_at, id,
-        row_number() OVER (PARTITION BY trim(notes) COLLATE NOCASE ORDER BY date DESC, created_at DESC, id DESC) AS position
-      FROM transactions WHERE type = 'expense' AND trim(notes) LIKE ? ESCAPE '!'
-        AND length(trim(notes)) BETWEEN 1 AND 500 AND date <= ?
-    ) WHERE position = 1 ORDER BY date DESC, created_at DESC, id DESC LIMIT 4
-  `).bind(pattern, getTodayBeirut()).all();
-  return result.results;
-}

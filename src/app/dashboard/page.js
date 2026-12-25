@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import PaymentAccount from "@/components/PaymentAccount";
-import PurchaseSuggestions from "./PurchaseSuggestions";
 import DueReminders from "./DueReminders";
 
 import BottomNav from "@/components/BottomNav";
 import AppHeader from "@/components/AppHeader";
 import AppIcon from "@/components/AppIcon";
-import { HIDDEN_AMOUNT, useMoneyVisibility } from "@/components/MoneyVisibility";
+import { HIDDEN_AMOUNT, MoneyInput, useMoneyVisibility } from "@/components/MoneyVisibility";
 import { getTodayBeirut, isValidDateOnly } from "@/lib/date";
 import { buildTransactionPayload, capitalizeDescription, MAX_DESCRIPTION_LENGTH, EXPENSE_GROUP_LABELS as expenseGroupLabels, getExpenseGroup } from "@/lib/transaction-entry";
 
@@ -53,14 +52,74 @@ function displayMoney(value, fractionDigits = Number.isInteger(value) ? 0 : 2) {
   }).format(value || 0);
 }
 
+const emptyDraft = { accountId: "", amount: "", description: "", type: "expense", scope: "personal", expenseGroup: "usual" };
+
+function EntryForm({ fields, setFields, accounts, isSubmitting, disabled, onSubmit }) {
+  const { amount, description, type, scope, expenseGroup, accountId } = fields;
+  const editing = fields.id != null;
+  const AmountField = editing ? MoneyInput : "input";
+  const update = (changes) => setFields(previous => ({ ...previous, ...changes }));
+
+  return (
+    <form id={editing ? "edit-entry-form" : "manual-entry-form"} className={styles.entryFields} onSubmit={onSubmit}>
+      {editing && <label className={styles.editDate}>Date
+        <input type="date" required value={fields.date} max={getTodayBeirut()} disabled={isSubmitting}
+          onChange={event => update({ date: event.target.value })} />
+      </label>}
+      <div className={styles.entryChoices}>
+        <div className={styles.segmented} role="group" aria-label="Entry type">
+          {["expense", "income"].map((value) => (
+            <button key={value} type="button" aria-pressed={type === value} disabled={isSubmitting}
+              className={`${styles.segment} ${type === value ? styles.segmentActive : ""}`}
+              onClick={() => update({ type: value })}>{value === "expense" ? "Expense" : "Income"}</button>
+          ))}
+        </div>
+        <div className={styles.segmented} role="group" aria-label="Entry scope">
+          {["personal", "business"].map((value) => (
+            <button key={value} type="button" aria-pressed={scope === value} disabled={isSubmitting}
+              className={`${styles.segment} ${scope === value ? styles.segmentActive : ""}`}
+              onClick={() => update({ scope: value })}>{value === "personal" ? "Personal" : "Business"}</button>
+          ))}
+        </div>
+      </div>
+      <label className={styles.amountInputWrap}>
+        <span className={styles.currency}>$</span>
+        <AmountField aria-label="Amount in US dollars" type="number" inputMode="decimal" step="0.01" min="0.01" required disabled={isSubmitting}
+          className={styles.amountInput} placeholder="0.00" value={amount}
+          onChange={(event) => update({ amount: event.target.value })} onFocus={(event) => event.target.select()} />
+      </label>
+      <input aria-label="Description" type="text" className={styles.textInput} disabled={isSubmitting}
+        placeholder="Description"
+        value={description} autoCapitalize="sentences" maxLength={MAX_DESCRIPTION_LENGTH} autoComplete="off"
+        onChange={(event) => update({ description: capitalizeDescription(event.target.value) })} />
+      {type === "expense" && scope === "personal" && <div className={styles.expenseGroup} role="group" aria-label="Expense group">
+        <div className={styles.segmented}>
+          {Object.entries(expenseGroupLabels).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={expenseGroup === value} disabled={isSubmitting}
+              className={`${styles.segment} ${expenseGroup === value ? styles.segmentActive : ""}`}
+              onClick={() => update({ expenseGroup: value })}>{label}</button>
+          ))}
+        </div>
+      </div>}
+      <PaymentAccount accounts={accounts} income={type === "income"} disabled={isSubmitting}
+        value={accountId} onChange={event => update({ accountId: event.target.value })} />
+      <button type="submit" className={styles.saveButton} disabled={isSubmitting || disabled || !amount || Number(amount) <= 0}>
+        {editing ? (isSubmitting ? "Saving…" : "Save changes") : (isSubmitting ? "Adding…" : "Add entry")}
+      </button>
+    </form>
+  );
+}
+
 export default function Dashboard() {
   const { amountsHidden } = useMoneyVisibility();
   const formatMoney = (...args) => amountsHidden ? HIDDEN_AMOUNT : displayMoney(...args);
   const router = useRouter();
   const [transactions, setTransactions] = useState([]);
   const [accounts, setAccounts] = useState([]);
-  const [accountId, setAccountId] = useState("");
-  const [suggest, setSuggest] = useState(false);
+  const [draft, setDraft] = useState(emptyDraft);
+  const [editing, setEditing] = useState(null);
+  const [editError, setEditError] = useState("");
+  const editDialog = useRef(null);
   const [monthlySummary, setMonthlySummary] = useState(null);
   const [historyMonths, setHistoryMonths] = useState([]);
   const [nextPage, setNextPage] = useState(null);
@@ -74,11 +133,6 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("");
-  const [type, setType] = useState("expense");
-  const [scope, setScope] = useState("personal");
-  const [expenseGroup, setExpenseGroup] = useState("usual");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [manualSaveUncertain, setManualSaveUncertain] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -128,9 +182,10 @@ export default function Dashboard() {
       if (!Array.isArray(page.entries) || (!before && (!page.totals || !Array.isArray(page.accounts)))) throw new Error();
       if (!before) {
         setAccounts(page.accounts);
-        setAccountId(current => page.accounts.some(item => String(item.id) === current) ? current : "");
+        setDraft(current => !current.accountId || page.accounts.some(item => String(item.id) === current.accountId)
+          ? current : { ...current, accountId: "" });
         setMonthlySummary(page.totals);
-        setHistoryMonths(page.months);
+        setHistoryMonths(historyMonth && !page.months.includes(historyMonth) ? [historyMonth, ...page.months] : page.months);
       }
       setTransactions(rows => before ? [...rows, ...page.entries] : page.entries);
       setNextPage(page.next);
@@ -202,28 +257,50 @@ export default function Dashboard() {
     );
   };
 
+  const startEdit = (entry) => {
+    setEditing({
+      id: entry.id, date: entry.date, amount: String(entry.amount), description: entry.notes ?? "",
+      type: entry.type, scope: entry.scope, expenseGroup: entry.expense_group ?? "usual",
+      accountId: String(entry.account_id ?? ""),
+    });
+    setEditError("");
+    setNotice("");
+    editDialog.current.showModal();
+  };
+
+  const closeEdit = () => {
+    editDialog.current.close();
+    setEditing(null);
+    setEditError("");
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (manualSavingRef.current || manualSaveUncertain || !monthlySummary) return;
+    const fields = editing ?? draft;
+    const showError = editing ? setEditError : setError;
     let payload;
     try {
-      payload = buildTransactionPayload({ account_id: accountId ? Number(accountId) : null, amount, description, type, scope, expense_group: expenseGroup, date: selectedDateValue }, { requireDescription: false });
+      payload = buildTransactionPayload({
+        ...fields, account_id: fields.accountId ? Number(fields.accountId) : null,
+        expense_group: fields.expenseGroup, date: editing ? editing.date : selectedDate,
+      }, { requireDescription: false });
     } catch (failure) {
-      setError(failure.message);
+      showError(failure.message);
       return;
     }
 
     manualSavingRef.current = true;
     setIsSubmitting(true);
-    setError("");
+    showError("");
     setNotice("");
     const controller = new AbortController();
     manualRequestRef.current = controller;
     const timeout = setTimeout(() => controller.abort(), 30_000);
 
     try {
-      const response = await fetch("/api/transactions", {
-        method: "POST",
+      const response = await fetch(editing ? `/api/transactions/${editing.id}` : "/api/transactions", {
+        method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         signal: controller.signal,
@@ -236,21 +313,25 @@ export default function Dashboard() {
       }
       if (result?.success !== true || !Number.isFinite(result.id) || result.id <= 0) throw new Error("Unconfirmed save");
 
-      setAmount("");
-      setDescription("");
-      setSuggest(false);
-      setAccountId("");
-      setType("expense");
-      setScope("personal");
-      setExpenseGroup("usual");
+      if (editing) {
+        if (result.id !== editing.id) throw new Error("Unconfirmed edit");
+        closeEdit();
+      } else {
+        setDraft(emptyDraft);
+      }
       await fetchTransactions();
-      setNotice("Entry added.");
+      setNotice(editing ? `Entry updated for ${formatDisplayDate(editing.date, true)}.` : "Entry added.");
     } catch (failure) {
       if (failure.uncertain !== false) {
-        setManualSaveUncertain(true);
+        if (editing) {
+          closeEdit();
+        } else {
+          setManualSaveUncertain(true);
+        }
         await fetchTransactions();
+        if (editing) setError("Could not confirm the change. Check the entry before you edit it again.");
       } else {
-        setError(failure.message);
+        showError(failure.message);
       }
     } finally {
       clearTimeout(timeout);
@@ -320,69 +401,21 @@ export default function Dashboard() {
         </div>
         <button type="button" className={`${styles.todayButton} ${isToday ? styles.todayButtonCurrent : ""}`} disabled={(selectedDate === todayDate && entriesView === "day") || isSubmitting} onClick={() => changeSelectedDate(todayDate)}>Today</button>
       </div>
-      {entriesView === "day" && <div className={styles.entryCard} data-type={type}>
-        <form id="manual-entry-form" className={styles.entryFields} onSubmit={handleSubmit}>
-          <div className={styles.entryChoices}>
-            <div className={styles.segmented} role="group" aria-label="Entry type">
-              {["expense", "income"].map((value) => (
-                <button key={value} type="button" aria-pressed={type === value} disabled={isSubmitting}
-                  className={`${styles.segment} ${type === value ? styles.segmentActive : ""}`}
-                  onClick={() => { setType(value); setSuggest(false); }}>{value === "expense" ? "Expense" : "Income"}</button>
-              ))}
-            </div>
-            <div className={styles.segmented} role="group" aria-label="Entry scope">
-              {["personal", "business"].map((value) => (
-                <button key={value} type="button" aria-pressed={scope === value} disabled={isSubmitting}
-                  className={`${styles.segment} ${scope === value ? styles.segmentActive : ""}`}
-                  onClick={() => setScope(value)}>{value === "personal" ? "Personal" : "Business"}</button>
-              ))}
-            </div>
-          </div>
-          <label className={styles.amountInputWrap}>
-            <span className={styles.currency}>$</span>
-            <input aria-label="Amount in US dollars" type="number" inputMode="decimal" step="0.01" min="0.01" required disabled={isSubmitting}
-              className={styles.amountInput} placeholder="0.00" value={amount}
-              onChange={(event) => setAmount(event.target.value)} onFocus={(event) => event.target.select()} />
-          </label>
-          <input aria-label="Description" type="text" className={styles.textInput} disabled={isSubmitting}
-            placeholder="Description"
-            value={description} autoCapitalize="sentences" maxLength={MAX_DESCRIPTION_LENGTH} autoComplete="off"
-            onKeyDown={(event) => { if (event.key === "Escape") setSuggest(false); }}
-            onChange={(event) => { setDescription(capitalizeDescription(event.target.value)); setSuggest(true); }} />
-          {suggest && type === "expense" && !isSubmitting && <PurchaseSuggestions description={description} onSelect={(item) => {
-            setDescription(item.notes);
-            setScope(item.scope);
-            setExpenseGroup(item.expense_group || "usual");
-            if (!amount && !amountsHidden) setAmount(String(item.amount));
-            setSuggest(false);
-          }} />}
-          {type === "expense" && scope === "personal" && <div className={styles.expenseGroup} role="group" aria-label="Expense group">
-            <div className={styles.segmented}>
-              {Object.entries(expenseGroupLabels).map(([value, label]) => (
-                <button key={value} type="button" aria-pressed={expenseGroup === value} disabled={isSubmitting}
-                  className={`${styles.segment} ${expenseGroup === value ? styles.segmentActive : ""}`}
-                  onClick={() => setExpenseGroup(value)}>{label}</button>
-              ))}
-            </div>
-          </div>}
-          <PaymentAccount accounts={accounts} income={type === "income"} disabled={isSubmitting}
-            value={accountId} onChange={event => setAccountId(event.target.value)} />
-          <button type="submit" className={styles.saveButton} disabled={isSubmitting || !monthlySummary || manualSaveUncertain || !amount || Number(amount) <= 0}>
-            {isSubmitting ? "Adding…" : "Add entry"}
-          </button>
-        </form>
+      {entriesView === "day" && <div className={styles.entryCard} data-type={draft.type}>
+        <EntryForm fields={draft} setFields={setDraft} accounts={accounts} isSubmitting={isSubmitting}
+          disabled={!monthlySummary || manualSaveUncertain} onSubmit={handleSubmit} />
         {manualSaveUncertain && <div className={styles.error} role="alert">
           <span>The save could not be confirmed. Check your entries below before adding it again.</span>
           <button type="button" onClick={() => setManualSaveUncertain(false)}>I checked my entries</button>
         </div>}
-        {notice && <p className={styles.notice} role="status">{notice}</p>}
       </div>}
+      {notice && <p className={styles.notice} role="status">{notice}</p>}
       </div>
       <section className={styles.daySection} aria-label={entriesView === "history" ? "Entry history" : "Entries for selected date"}>
         <div className={styles.historyHeader}>
           <div className={styles.viewSwitch} role="group" aria-label="Entry view">
             <button type="button" disabled={isSubmitting || isBulkDeleting} aria-pressed={entriesView === "day"} onClick={() => setEntriesView("day")}>Day</button>
-            <button type="button" disabled={isSubmitting || isBulkDeleting} aria-pressed={entriesView === "history"} onClick={() => { setSuggest(false); setEntriesView("history"); }}>History</button>
+            <button type="button" disabled={isSubmitting || isBulkDeleting} aria-pressed={entriesView === "history"} onClick={() => setEntriesView("history")}>History</button>
           </div>
           {hasVisibleEntries && <button type="button" className={`${styles.selectionToggle} ${selectionMode ? styles.selectionToggleOn : ""}`} onClick={() => { setSelectionMode((previous) => !previous); setSelectedIds([]); }}>
             {selectionMode ? "Cancel" : "Select"}
@@ -432,6 +465,10 @@ export default function Dashboard() {
               <strong className={`${styles.transactionAmount} ${transaction.type === "income" ? styles.amountIncome : ""}`}>
                 {transaction.type === "income" ? "+" : "−"}${amountsHidden ? HIDDEN_AMOUNT : displayMoney(transaction.amount, 2)}
               </strong>
+              {!selectionMode && <button type="button" className={styles.editButton}
+                aria-label={`Edit ${transaction.notes || transaction.category}`} title="Edit entry"
+                disabled={isSubmitting || refreshing || isBulkDeleting || manualSaveUncertain}
+                onClick={() => startEdit(transaction)}><AppIcon name="pencil" size={19} /></button>}
               {expandedTransactionIds.includes(transaction.id) && <div className={styles.transactionDetail}>
                 {transaction.type === "expense" && transaction.scope !== "business" && <>{expenseGroupLabels[transaction.expense_group || "usual"]} · </>}
                 {transaction.category} · {formatDisplayDate(transaction.date)}
@@ -448,6 +485,19 @@ export default function Dashboard() {
           <button type="button" className={styles.loadEarlier} disabled={refreshing} onClick={() => fetchTransactions(nextPage)}>Show earlier entries</button>
         )}
       </section>
+      <dialog ref={editDialog} className={styles.editDialog} aria-labelledby="edit-title"
+        onCancel={event => { event.preventDefault(); if (!isSubmitting) closeEdit(); }}>
+        <div className={styles.entryCard}>
+          <div className={styles.editHeader}>
+            <h2 id="edit-title">Edit entry</h2>
+            <button type="button" className={styles.selectionToggle} disabled={isSubmitting}
+              onClick={closeEdit}>Cancel</button>
+          </div>
+          {editing && <EntryForm fields={editing} setFields={setEditing} accounts={accounts}
+            isSubmitting={isSubmitting} disabled={!monthlySummary} onSubmit={handleSubmit} />}
+          {editError && <div className={styles.error} role="alert">{editError}</div>}
+        </div>
+      </dialog>
       <BottomNav active="dashboard" />
     </main>
   );

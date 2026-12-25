@@ -742,6 +742,50 @@ test('linked entries, bulk reversal, account removal and undo preserve balances'
   assert.equal((await db.getAllTransactions()).length, 1);
 });
 
+test('editing an entry adjusts only the affected balances and undo restores the original', async t => {
+  const { db, sqlite } = await harness();
+  t.after(() => sqlite.close());
+  const { lastInsertRowid: cash } = await db.addCurrentMoney({ location: 'Cash', amount: 100 });
+  const { lastInsertRowid: bank } = await db.addCurrentMoney({ location: 'Bank', amount: 200 });
+  const balances = () => sqlite.prepare('SELECT amount FROM current_money ORDER BY id').all().map(row => row.amount);
+  const row = () => sqlite.prepare('SELECT * FROM transactions').get();
+  const last = () => sqlite.prepare('SELECT MAX(id) id FROM audit_log').get().id;
+  const original = { type: 'expense', scope: 'personal', date: '2026-09-01', amount: 4.12, category: 'Food',
+    expense_group: 'luxury', notes: 'Coffee', account_id: cash };
+  const { lastInsertRowid: id } = await db.addTransaction(original);
+  const initial = row();
+  const edit = { ...original, category: 'Other', amount: 8.43, notes: 'Lunch', date: '2026-09-02', expense_group: 'usual' };
+  await db.updateTransaction(id, edit);
+  assert.deepEqual(balances(), [91.57, 200]);
+  assert.deepEqual(row(), { ...initial, ...edit, category: 'Food' });
+  const updated = last();
+  await db.updateTransaction(id, edit);
+  assert.equal(last(), updated);
+  assert.deepEqual(balances(), [91.57, 200]);
+  const income = { ...edit, account_id: bank, type: 'income', scope: 'business', category: 'Income' };
+  await db.updateTransaction(id, income);
+  assert.deepEqual(balances(), [100, 208.43]);
+  assert.deepEqual(row(), { ...initial, ...income, expense_group: null });
+  await db.undoAuditEntry(last());
+  assert.deepEqual(balances(), [91.57, 200]);
+  await db.undoAuditEntry(updated);
+  assert.deepEqual(balances(), [95.88, 200]);
+  assert.deepEqual(row(), initial);
+  await db.updateTransaction(id, { ...income, account_id: cash });
+  assert.deepEqual(balances(), [108.43, 200]);
+  await db.updateTransaction(id, { ...income, account_id: null });
+  assert.deepEqual(balances(), [100, 200]);
+  await db.updateTransaction(id, original);
+  assert.deepEqual(balances(), [95.88, 200]);
+  const audit = last();
+  await assert.rejects(db.updateTransaction(id, { ...income, account_id: 999 }), /not found/);
+  assert.equal((await db.updateTransaction(999, income)).changes, 0);
+  assert.equal(last(), audit);
+  assert.deepEqual(balances(), [95.88, 200]);
+  assert.equal(row().account_id, cash);
+  assert.equal((await db.getAllTransactions()).length, 1);
+});
+
 test('one scheduled completion updates one account exactly once and undo restores both', async t => {
   const { db, sqlite } = await harness();
   t.after(() => sqlite.close());
@@ -778,10 +822,10 @@ test('snooze moves only the current due time without completing or changing the 
   assert.ok(Math.abs(Date.parse(item.next_due_at) - time - 900000) < 2000);
 });
 
-test('day feed keeps totals, pages occupied days and isolates suggestions from income', async t => {
+test('day feed keeps totals and pages occupied days', async t => {
   const { db, sqlite } = await harness();
   t.after(() => sqlite.close());
-  const { feedParams, entryFeed, expenseSuggestions } = await import('../src/lib/entry-feed.js');
+  const { feedParams, entryFeed } = await import('../src/lib/entry-feed.js');
   const read = query => entryFeed(db.getDb(), feedParams(new URLSearchParams(query), '2026-09-24'));
   for (let i=10; i<=20; i++) await db.addTransaction({ type: 'expense', category: 'Other', notes: 'Coffee', date: '2026-09-' + i, amount: 2 });
   await db.addTransaction({ type: 'expense', category: 'Business', scope: 'business', notes: 'coffee', date: '2026-09-20', amount: 4 });
@@ -794,8 +838,6 @@ test('day feed keeps totals, pages occupied days and isolates suggestions from i
   assert.equal(history.entries.length, 8);
   assert.equal((await read('view=history&before=' + history.next)).entries.length, 5);
   assert.equal(feedParams(new URLSearchParams('view=history&month=2026-13')), null);
-  assert.deepEqual(await expenseSuggestions(db.getDb(), 'Co'), [{ notes: 'coffee', amount: 4, scope: 'business', expense_group: null }]);
-  assert.deepEqual(await expenseSuggestions(db.getDb(), '%'), []);
 });
 
 test('undo of account creation preserves linked payments even at the opening balance', async t => {

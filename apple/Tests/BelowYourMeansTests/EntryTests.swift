@@ -6,8 +6,7 @@ struct EntryTests {
     static func isNil(_ a: Any?) { precondition(a == nil) }
 
     @MainActor static func main() async throws {
-        testSuggestionKeepsTypedAmountAndAccount()
-        testPrivateAmountAndIncome()
+        try testEditingEntry()
         try testBeirutMidnightAndSnooze()
         let spending = Spending(month: "2026-12", asOf: "2027-01-01", total: 220.05,
                                 monthly: [.init(month: "2026-01", total: 0.25), .init(month: "2026-12", total: 220.05)],
@@ -26,7 +25,6 @@ struct EntryTests {
         let day: Feed = try await api.fetch("/api/transactions?view=day")
         precondition(day.totals != nil)
         let _: Feed = try await api.fetch("/api/transactions?view=history")
-        let _: [Purchase] = try await api.fetch("/api/transactions/suggestions", "POST", ["prefix": "co"])
         let _: Accounts = try await api.fetch("/api/accounts")
         let _: Spending = try await api.fetch("/api/analytics")
         let _: [Reminder] = try await api.fetch("/api/reminders")
@@ -36,30 +34,28 @@ struct EntryTests {
         print("Local Worker login and Swift response checks passed.")
     }
 
-    static func testSuggestionKeepsTypedAmountAndAccount() {
-        var draft = Draft()
-        draft.account = 7
-        draft.amount = "9.20"
-        draft.choose(Purchase(notes: "Lunch", scope: "business", expense_group: nil, amount: 25), hidden: false)
-        let data = draft.body(day: "2026-01-01")
-        equal(data["amount"] as? String, "9.20")
+    static func testEditingEntry() throws {
+        let entry = Entry(id: 4, date: "2026-03-29", category: "Other", type: "expense", scope: "personal",
+                          amount: 9.25, notes: "Lunch", expense_group: "luxury", account_id: 7)
+        var draft = Draft(entry: entry)
+        guard let date = entry.calendarDate else { throw ServiceError.incompatible }
+        let day = Beirut.day(date)
+        equal(day, entry.date)
+        let data = draft.body(day: day)
+        equal(data["amount"] as? String, "9.25")
         equal(data["account_id"] as? Int, 7)
-        equal(data["scope"] as? String, "business")
-        isNil(data["expense_group"])
-    }
-
-    static func testPrivateAmountAndIncome() {
-        var draft = Draft()
-        let item = Purchase(notes: "Snack", scope: "personal", expense_group: "luxury", amount: 3.2)
-        draft.choose(item, hidden: true)
-        equal(draft.amount, "")
-        equal(draft.group, "luxury")
-        draft.choose(item, hidden: false)
+        equal(data["notes"] as? String, "Lunch")
+        equal(data["expense_group"] as? String, "luxury")
+        draft.account = 0
         draft.type = "income"
-        let data = draft.body(day: "2026-01-01")
-        isNil(data["account_id"])
-        isNil(data["expense_group"])
-        equal(draft.amount, "3.2")
+        draft.scope = "business"
+        draft.amount = "15,45"
+        let edited = draft.body(day: "2026-01-01")
+        isNil(edited["account_id"])
+        isNil(edited["expense_group"])
+        equal(edited["amount"] as? String, "15.45")
+        equal(edited["date"] as? String, "2026-01-01")
+        equal(edited["scope"] as? String, "business")
     }
 
     static func testBeirutMidnightAndSnooze() throws {

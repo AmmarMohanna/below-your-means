@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { isAuthenticated } from '@/lib/auth';
-import { deleteTransaction } from '@/lib/db';
+import { deleteTransaction, updateTransaction } from '@/lib/db';
+import { createTransactionPut } from '@/lib/transaction-post';
+
+export const PUT = createTransactionPut({ isAuthenticated, updateTransaction });
 
 export async function DELETE(request, { params }) {
   if (!(await isAuthenticated())) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTransactionPayload, validateEntryFields, isValidEntryDate } from '../src/lib/transaction-entry.js';
-import { createTransactionPost } from '../src/lib/transaction-post.js';
+import { createTransactionPost, createTransactionPut } from '../src/lib/transaction-post.js';
 import { getTodayBeirut } from '../src/lib/date.js';
 
 const draft = { type: 'expense', amount: 45, currency: 'USD', description: 'Supermarket', scope: 'personal', date: '2026-01-01' };
@@ -122,4 +122,29 @@ test('payment accounts are optional and require positive integer IDs', () => {
   }
   assert.equal(buildTransactionPayload({ ...draft, account_id: 7 }).account_id, 7);
   assert.equal(buildTransactionPayload({ ...draft, account_id: null }).account_id, undefined);
+});
+
+test('PUT validates the ID and fields, requires authentication and reports missing entries or accounts', async () => {
+  const writes = [];
+  const context = (id) => ({ params: Promise.resolve({ id }) });
+  const updateTransaction = async (id, data) => {
+    writes.push({ id, data });
+    if (data.account_id === 999) throw Object.assign(new Error(), { code: 'ACCOUNT_MISSING' });
+    return { changes: id === 8 ? 1 : 0 };
+  };
+  const denied = createTransactionPut({ isAuthenticated: async () => false, updateTransaction });
+  assert.equal((await denied(request(), context('8'))).status, 401);
+  const put = createTransactionPut({ isAuthenticated: async () => true, updateTransaction });
+  for (const id of ['0', '-1', '123junk', '8.2', '9007199254740992']) {
+    assert.equal((await put(request(), context(id))).status, 400);
+  }
+  assert.equal((await put(request({ ...body, amount: -1 }), context('8'))).status, 400);
+  assert.equal(writes.length, 0);
+  const response = await put(request({ ...body, id: 9, account_id: 10, category: 'Fake' }), context('8'));
+  assert.deepEqual(await response.json(), { success: true, id: 8 });
+  assert.equal(writes[0].id, 8);
+  assert.equal(writes[0].data.account_id, 10);
+  assert.equal(writes[0].data.category, 'Other');
+  assert.equal((await put(request(), context('9'))).status, 404);
+  assert.equal((await put(request({ ...body, account_id: 999 }), context('8'))).status, 409);
 });

@@ -78,6 +78,10 @@ test('the eye button hides amounts across pages and reloads, then restores them'
   await page.getByLabel('Amount in US dollars').fill('78.91');
   await toggle(page, 'Hide amounts').click();
   await expectMasked(page);
+  await page.getByRole('button', { name: 'Edit Test purchase' }).click();
+  await expectMasked(page);
+  await expect(page.getByRole('dialog').getByLabel('Amount in US dollars')).toBeDisabled();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByLabel('Amount in US dollars')).toHaveValue('78.91');
   await expect(page.getByLabel('Amount in US dollars')).toBeEditable();
   await page.getByLabel('Amount in US dollars').fill('98.76');

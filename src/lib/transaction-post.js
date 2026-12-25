@@ -8,8 +8,22 @@ function json(body, status) {
 
 // Dependencies are supplied by the route; tests exercise the same authenticated write boundary.
 export function createTransactionPost({ isAuthenticated, addTransaction }) {
-  return async function POST(request) {
+  return createTransactionWrite({ isAuthenticated, addTransaction });
+}
+
+export function createTransactionPut({ isAuthenticated, updateTransaction }) {
+  return createTransactionWrite({ isAuthenticated, updateTransaction });
+}
+
+function createTransactionWrite({ isAuthenticated, addTransaction, updateTransaction }) {
+  return async function write(request, context) {
     if (!(await isAuthenticated())) return json({ error: 'Unauthorized' }, 401);
+    let id;
+    if (updateTransaction) {
+      const params = await context.params;
+      id = Number(params.id);
+      if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== params.id) return json({ error: 'Invalid entry ID.' }, 400);
+    }
     if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       return json({ error: 'Expected a JSON entry.' }, 415);
     }
@@ -55,13 +69,17 @@ export function createTransactionPost({ isAuthenticated, addTransaction }) {
       return json({ error: error.message }, 400);
     }
     try {
+      if (updateTransaction) {
+        const result = await updateTransaction(id, payload);
+        if (!result.changes) return json({ error: 'This entry no longer exists.' }, 404);
+        return json({ success: true, id }, 200);
+      }
       const result = await addTransaction(payload);
       return json({ success: true, id: result.lastInsertRowid }, 200);
     } catch (error) {
       if (error.code === 'ACCOUNT_MISSING') return json({ error: 'This account no longer exists. Choose another account.' }, 409);
-      // An insert may have succeeded before a later audit operation failed.
       // Do not log financial data or tell clients it is safe to retry this write.
-      return json({ error: 'The save could not be confirmed. Check your entries before adding it again.', uncertain: true }, 500);
+      return json({ error: 'The save could not be confirmed. Check your entries before trying again.', uncertain: true }, 500);
     }
   };
 }

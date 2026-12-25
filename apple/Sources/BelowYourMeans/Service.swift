@@ -25,6 +25,9 @@ struct Entry: Decodable, Identifiable {
     let amount: Double
     let notes, expense_group: String?
     let account_id: Int?
+    var calendarDate: Date? {
+        try? Date(date, strategy: Date.ISO8601FormatStyle(timeZone: Beirut.zone).year().month().day())
+    }
     var title: String { notes?.isEmpty == false ? notes! : category }
     var classification: String { scope == "business" ? "Business" : (type == "expense" ? (expense_group ?? "usual").capitalized : "Income") }
 }
@@ -36,21 +39,21 @@ struct Feed: Decodable {
     let next: String?
     let months: [String]?
 }
-struct Purchase: Decodable {
-    let notes, scope: String
-    let expense_group: String?
-    let amount: Double
-}
 struct Draft {
     var amount = "", notes = "", type = "expense", scope = "personal", group = "usual"
     var account = 0
 
-    mutating func choose(_ purchase: Purchase, hidden: Bool) {
-        notes = purchase.notes
-        scope = purchase.scope
-        group = purchase.expense_group ?? "usual"
-        if amount.isEmpty && !hidden { amount = String(purchase.amount) }
+    init() {}
+
+    init(entry: Entry) {
+        amount = String(entry.amount)
+        notes = entry.notes ?? ""
+        type = entry.type
+        scope = entry.scope
+        group = entry.expense_group ?? "usual"
+        account = entry.account_id ?? 0
     }
+
     func body(day: String) -> [String: Any] {
         var data: [String: Any] = ["amount": amount.replacingOccurrences(of: ",", with: "."),
                                   "notes": notes, "type": type, "scope": scope, "date": day]

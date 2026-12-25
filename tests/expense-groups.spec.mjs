@@ -109,7 +109,7 @@ test('manual entry saves its exact values and refreshes the list', async ({ page
   expect(state.writes[0]).toMatchObject({ amount: 300.5, notes: 'Manual consulting income', type: 'income', scope: 'business', category: 'Income', date: selectedDate });
 });
 
-test('Today links accounts, suggests prior expenses and snoozes without refreshing entries', async ({ page }, testInfo) => {
+test('Today links accounts and snoozes without suggestion requests or extra feed reads', async ({ page }, testInfo) => {
   const state = await setup(page);
   const dueAt = new Date(Date.now() - 60000).toISOString();
   const reminders = [{ id: 1, title: 'Water', is_active: 1, next_due_at: dueAt },
@@ -129,15 +129,16 @@ test('Today links accounts, suggests prior expenses and snoozes without refreshi
     expect(new URL(route.request().url()).searchParams.get('view')).toBe('day');
     return route.fulfill({ json: mockFeed(route.request(), state.entries, [{ id: 7, location: 'Wallet' }]) });
   });
-  await page.route('**/api/transactions/suggestions', route => route.fulfill({ json: [
-    { notes: 'Coffee', amount: 4.5, scope: 'personal', expense_group: 'luxury' },
-    { notes: 'Coffee meeting', amount: 35, scope: 'business', expense_group: null },
-  ] }));
+  const lookups = [];
+  page.on('request', request => {
+    if (request.url().includes('/transactions/suggestions')) lookups.push(request.url());
+  });
   await page.reload();
   await expect(page.getByText('Water')).toBeVisible();
   await page.getByLabel('Amount in US dollars').fill('6');
   await page.getByLabel('Description', { exact: true }).fill('co');
-  await page.getByRole('button', { name: /Coffee Luxury/ }).click();
+  await page.getByRole('button', { name: 'Luxury', exact: true }).click();
+  await page.getByLabel('Description', { exact: true }).fill('coffee');
   await expect(page.getByLabel('Amount in US dollars')).toHaveValue('6');
   await expect(page.getByRole('button', { name: 'Luxury', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('group', { name: 'Monthly totals' })).not.toContainText('%');
@@ -157,11 +158,68 @@ test('Today links accounts, suggests prior expenses and snoozes without refreshi
   expect(reminderAction.action).toBe('done');
   expect(reads).toBe(previous);
   await page.getByLabel('Description', { exact: true }).fill('co');
-  await page.getByRole('button', { name: /Coffee meeting/ }).click();
-  await expect(page.getByLabel('Amount in US dollars')).toHaveValue('35');
-  await page.getByLabel('Amount in US dollars').fill('40');
-  await expect(page.getByRole('button', { name: 'Business', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('group', { name: 'Expense group' })).toHaveCount(0);
+  await page.waitForTimeout(400);
+  expect(lookups).toEqual([]);
+  await expect(page.getByRole('group', { name: 'Previous purchases' })).toHaveCount(0);
+  await expect(page.getByLabel('Amount in US dollars')).toHaveValue('');
+});
+
+test('Day and History edit one entry without overwriting a new draft', async ({ page }, testInfo) => {
+  const state = await setup(page);
+  const accounts = [{ id: 2, location: 'Wallet' }, { id: 3, location: 'Bank' }];
+  const day = await page.getByLabel('Selected date', { exact: true }).inputValue();
+  state.entries.push({ id: 8, date: day, type: 'expense', scope: 'personal', amount: 4.75,
+    notes: 'Coffee', account_id: 2, expense_group: 'luxury', category: 'Other' });
+  await page.route('**/api/transactions?*', route => route.fulfill({ json: mockFeed(route.request(), state.entries, accounts) }));
+  await page.route('**/api/transactions/8', route => {
+    const request = route.request();
+    expect(request.method()).toBe('PUT');
+    const body = request.postDataJSON();
+    state.writes.push(body);
+    state.entries[0] = { ...body, id: 8 };
+    return route.fulfill({ json: { success: true, id: 8 } });
+  });
+  await page.reload();
+  const form = page.locator('#manual-entry-form');
+  await form.getByLabel('Description').fill('Unfinished');
+  await form.getByLabel('Amount in US dollars').fill('7');
+  const edit = page.getByRole('button', { name: 'Edit Coffee' });
+  await edit.click();
+  const dialog = page.getByRole('dialog', { name: 'Edit entry' });
+  await expect(dialog.getByLabel('Amount in US dollars')).toHaveValue('4.75');
+  await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue(day);
+  await expect(dialog.getByRole('radio', { name: 'Wallet' })).toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Luxury' })).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByLabel('Description').fill('Cancel this');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(state.writes).toHaveLength(0);
+  await edit.click();
+  await expect(dialog.getByLabel('Description')).toHaveValue('Coffee');
+  await dialog.getByLabel('Description').fill('Refund');
+  await dialog.getByLabel('Amount in US dollars').fill('12.50');
+  await dialog.getByRole('button', { name: 'Business' }).click();
+  await dialog.getByRole('button', { name: 'Income' }).click();
+  await dialog.getByRole('radio', { name: 'Bank' }).check();
+  await page.screenshot({ path: testInfo.outputPath('edit-entry.png') });
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByLabel('Daily totals')).toContainText('Received $12.50');
+  await expect(page.getByLabel('Monthly totals')).toContainText('$12.50');
+  await expect(page.locator('article')).toHaveCount(1);
+  expect(state.writes[0]).toMatchObject({ notes: 'Refund', amount: 12.5, account_id: 3, type: 'income', scope: 'business', expense_group: null });
+  await expect(form.getByLabel('Description')).toHaveValue('Unfinished');
+  await expect(form.getByLabel('Amount in US dollars')).toHaveValue('7');
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Refund' }).click();
+  await dialog.getByLabel('Date', { exact: true }).fill('2025-03-10');
+  await dialog.getByRole('radio', { name: /None/ }).check();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByLabel('Entries for 2025-03-10')).toContainText('Refund');
+  expect(state.writes).toHaveLength(2);
+  expect(state.writes[1].account_id).toBeUndefined();
+  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  await expect(page.getByText('No entries for this day.')).toBeVisible();
+  await expect(form.getByLabel('Description')).toHaveValue('Unfinished');
 });
 
 test('Current accounts scroll in one row and keep the selection across History', async ({ page }) => {

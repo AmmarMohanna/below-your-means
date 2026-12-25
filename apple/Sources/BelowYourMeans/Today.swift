@@ -12,8 +12,7 @@ struct Today: View {
     @ViewState private var request = UUID()
     @ViewState private var draft = Draft()
     @ViewState private var deletion: Entry?
-    @ViewState private var matches: [Purchase] = []
-    @ViewState private var chosen = ""
+    @ViewState private var editing: Entry?
     @ViewState private var uncertain = false
     @ViewState private var notice = ""
     @ViewState private var now = Date()
@@ -23,7 +22,6 @@ struct Today: View {
     private var query: String {
         history ? "view=history&date=\(day)&month=\(month)" : "view=day&date=\(day)"
     }
-    private var prefix: String { draft.type == "expense" && chosen != draft.notes ? draft.notes.trimmingCharacters(in: .whitespaces) : "" }
     private var days: [String] { Array(Set(rows.map(\.date))).sorted(by: >) }
 
     var body: some View {
@@ -44,6 +42,9 @@ struct Today: View {
                 if history {
                     Picker("Month", selection: $month) {
                         Text("All months").tag("")
+                        if !month.isEmpty && feed?.months?.contains(month) != true {
+                            Text(month).tag(month)
+                        }
                         ForEach(feed?.months ?? [], id: \.self) { Text($0).tag($0) }
                     }
                 } else if day == today {
@@ -72,7 +73,14 @@ struct Today: View {
             }
         }
         .task(id: query + "#" + String(api.revision)) { await load() }
-        .task(id: prefix) { await suggest() }
+        .sheet(item: $editing) { entry in
+            if let entryDate = entry.calendarDate {
+                EntryEditor(entry: entry, date: entryDate, accounts: feed?.accounts ?? [])
+            } else {
+                Text("Invalid entry date.").padding()
+                Button("Close") { editing = nil }.padding()
+            }
+        }
         .refreshable { await load(); await api.refreshReminders() }
         .alert("Delete this entry?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), presenting: deletion) { entry in
             Button("Cancel", role: .cancel) {}
@@ -110,42 +118,7 @@ struct Today: View {
 
     private func composer(_ accounts: [Account]) -> some View {
         VStack(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack { choices.fixedSize(horizontal: true, vertical: false) }
-                VStack { choices }
-            }.pickerStyle(.segmented).labelsHidden()
-            HStack {
-                Text("$").foregroundStyle(.secondary)
-                TextField("0.00", text: $draft.amount).accessibilityLabel("Amount in US dollars")
-                    #if os(iOS)
-                    .keyboardType(.decimalPad)
-                    #endif
-            }.font(.system(.largeTitle, design: .rounded, weight: .semibold)).textFieldStyle(.plain)
-            TextField("Description", text: $draft.notes).textFieldStyle(.plain).frame(minHeight: 36)
-            Divider()
-            ForEach(matches, id: \.notes) { purchase in
-                Button {
-                    chosen = purchase.notes
-                    draft.choose(purchase, hidden: api.hidden)
-                    matches = []
-                } label: {
-                    HStack {
-                        Image(systemName: "clock.arrow.circlepath")
-                        Text(purchase.notes)
-                        Spacer()
-                        Text(purchase.scope == "business" ? "Business" : (purchase.expense_group ?? "usual").capitalized)
-                        if !api.hidden { Text(api.money(purchase.amount)) }
-                    }.font(.subheadline).frame(minHeight: 38)
-                }.buttonStyle(.plain).foregroundStyle(Color.evergreen)
-            }
-            if draft.type == "expense" && draft.scope == "personal" {
-                Picker("Expense group", selection: $draft.group) {
-                    Text("Usual").tag("usual"); Text("Luxury").tag("luxury"); Text("Charity").tag("charity")
-                }.pickerStyle(.segmented).labelsHidden()
-            }
-            if !accounts.isEmpty {
-                AccountPicker(accounts: accounts, income: draft.type == "income", selection: $draft.account)
-            }
+            EntryFields(draft: $draft, accounts: accounts, hideAmount: false)
             Button { Task { await save() } } label: {
                 Label("Add entry", systemImage: "plus").frame(maxWidth: .infinity)
             }.buttonStyle(GreenButton())
@@ -155,11 +128,6 @@ struct Today: View {
                 Button("I checked my entries") { uncertain = false }
             } else if !notice.isEmpty { Text(notice).font(.caption).foregroundStyle(Color.evergreen) }
         }.card().disabled(api.busy)
-    }
-
-    @ViewBuilder private var choices: some View {
-        Picker("Type", selection: $draft.type) { Text("Expense").tag("expense"); Text("Income").tag("income") }
-        Picker("Scope", selection: $draft.scope) { Text("Personal").tag("personal"); Text("Business").tag("business") }
     }
 
     private func dayGroup(_ key: String) -> some View {
@@ -176,6 +144,10 @@ struct Today: View {
                     Spacer()
                     Text((row.type == "income" ? "+" : "−") + api.money(row.amount))
                         .monospacedDigit().foregroundStyle(row.type == "income" ? Color.evergreen : Color.primary)
+                    Button { notice = ""; editing = row } label: {
+                        Image(systemName: "pencil").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(Color.evergreen)
+                        .accessibilityLabel("Edit \(row.title)").disabled(api.busy || loading)
                 }
                 .contentShape(Rectangle())
                 .contextMenu {
@@ -209,16 +181,6 @@ struct Today: View {
         }
     }
 
-    private func suggest() async {
-        matches = []
-        guard !prefix.isEmpty else { return }
-        do {
-            try await Task.sleep(for: .milliseconds(220))
-            let results: [Purchase] = try await api.fetch("/api/transactions/suggestions", "POST", ["prefix": prefix])
-            if !Task.isCancelled { matches = results }
-        } catch { /* Keep manual entry available. */ }
-    }
-
     private func save() async {
         await api.perform {
             notice = ""
@@ -226,11 +188,107 @@ struct Today: View {
                 let receipt: Receipt = try await api.fetch("/api/transactions", "POST", draft.body(day: day))
                 guard receipt.success, receipt.id != nil else { throw URLError(.badServerResponse) }
                 draft = Draft()
-                chosen = ""
                 notice = "Entry added."
                 api.revision += 1
             } catch let error as ServiceError { throw error }
             catch { uncertain = true; await load() }
+        }
+    }
+}
+
+private struct EntryFields: View {
+    @Binding var draft: Draft
+    let accounts: [Account]
+    let hideAmount: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { choices.fixedSize(horizontal: true, vertical: false) }
+            VStack { choices }
+        }.pickerStyle(.segmented).labelsHidden()
+        HStack {
+            Text("$").foregroundStyle(.secondary)
+            if hideAmount {
+                Text("••••").accessibilityLabel("Amount hidden")
+            } else {
+                TextField("0.00", text: $draft.amount).accessibilityLabel("Amount in US dollars")
+                    #if os(iOS)
+                    .keyboardType(.decimalPad)
+                    #endif
+            }
+        }.font(.system(.largeTitle, design: .rounded, weight: .semibold)).textFieldStyle(.plain)
+        TextField("Description", text: $draft.notes).textFieldStyle(.plain).frame(minHeight: 36)
+        Divider()
+        if draft.type == "expense" && draft.scope == "personal" {
+            Picker("Expense group", selection: $draft.group) {
+                Text("Usual").tag("usual"); Text("Luxury").tag("luxury"); Text("Charity").tag("charity")
+            }.pickerStyle(.segmented).labelsHidden()
+        }
+        if !accounts.isEmpty {
+            AccountPicker(accounts: accounts, income: draft.type == "income", selection: $draft.account)
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        Picker("Type", selection: $draft.type) { Text("Expense").tag("expense"); Text("Income").tag("income") }
+        Picker("Scope", selection: $draft.scope) { Text("Personal").tag("personal"); Text("Business").tag("business") }
+    }
+}
+
+private struct EntryEditor: View {
+    @EnvironmentObject var api: Service
+    @Environment(\.dismiss) private var dismiss
+    let entry: Entry
+    let accounts: [Account]
+    @ViewState private var date: Date
+    @ViewState private var draft: Draft
+    @ViewState private var message = ""
+    @ViewState private var uncertain = false
+
+    init(entry: Entry, date: Date, accounts: [Account]) {
+        self.entry = entry
+        self.accounts = accounts
+        _date = ViewState(initialValue: date)
+        _draft = ViewState(initialValue: Draft(entry: entry))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                HStack {
+                    Text("Edit entry").font(.title2.bold())
+                    Spacer()
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+                DatePicker("Date", selection: $date, in: ...Date(), displayedComponents: .date)
+                EntryFields(draft: $draft, accounts: accounts, hideAmount: api.hidden)
+                if !message.isEmpty { Text(message).foregroundStyle(.red) }
+                Button { Task { await save() } } label: {
+                    Text("Save changes").frame(maxWidth: .infinity)
+                }.buttonStyle(GreenButton()).disabled(draft.amount.isEmpty || uncertain)
+            }.card().padding().disabled(api.busy)
+        }
+        .background(Color.canvas).interactiveDismissDisabled(api.busy)
+        #if os(macOS)
+        .frame(width: 480, height: 540)
+        #endif
+    }
+
+    private func save() async {
+        await api.perform {
+            message = ""
+            do {
+                let receipt: Receipt = try await api.fetch("/api/transactions/\(entry.id)", "PUT", draft.body(day: Beirut.day(date)))
+                guard receipt.success, receipt.id == entry.id else { throw URLError(.badServerResponse) }
+                api.revision += 1
+                dismiss()
+            } catch let error as ServiceError {
+                message = error.localizedDescription
+            } catch {
+                uncertain = true
+                message = "Could not confirm the change. Close this window and check the entry."
+                api.revision += 1
+            }
         }
     }
 }

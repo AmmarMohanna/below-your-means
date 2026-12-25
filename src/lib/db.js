@@ -179,8 +179,7 @@ function applyBalance(accountId) {
 
 async function recordEntry(operation) {
   try {
-    const [result] = await runAuditOperation(getDb(), operation);
-    return result;
+    return await runAuditOperation(getDb(), operation);
   } catch (error) {
     if (/foreign key constraint failed/i.test(error.message)) {
       throw Object.assign(new Error('Payment account not found.'), { code: 'ACCOUNT_MISSING' });
@@ -191,7 +190,7 @@ async function recordEntry(operation) {
 
 export async function addTransaction({ amount, category, type, scope, expense_group, notes, date, created_at, account_id = null }) {
   const balances = balanceRows(account_id);
-  const result = await recordEntry({
+  const [result] = await recordEntry({
     operation: account_id == null ? 'change' : 'payment',
     table: 'transactions', action: 'create', before: balances,
     mutations: [
@@ -202,6 +201,40 @@ export async function addTransaction({ amount, category, type, scope, expense_gr
       ...applyBalance(account_id),
     ],
     after: [{ table: 'transactions', where: 'record.id = (SELECT MAX(id) FROM transactions)' }, ...balances],
+  });
+  return toWriteResult(result);
+}
+
+export async function updateTransaction(id, { amount, category, type, scope, expense_group, notes, date, account_id = null }) {
+  const entry = { table: 'transactions', where: 'record.id = ?', params: [id] };
+  const affected = `old.id = ? AND record.id IN (old.account_id, ?)
+    AND (old.account_id IS NOT ? OR old.amount != ? OR old.type != ?)`;
+  const params = [id, account_id, account_id, amount, type];
+  const balances = {
+    table: 'current_money',
+    where: `EXISTS (SELECT 1 FROM transactions AS old WHERE ${affected})`,
+    params,
+  };
+  // Reverse the old posting and apply the replacement in the same batch.
+  // Using the live row also makes a repeated PUT balance-neutral.
+  const [, result] = await recordEntry({
+    operation: 'entry_edit', table: 'transactions', action: 'update', entityId: id,
+    before: [entry, balances],
+    mutations: [
+      prepare(`UPDATE current_money AS record SET amount = round(record.amount
+          + CASE WHEN record.id = old.account_id THEN
+              CASE old.type WHEN 'expense' THEN old.amount ELSE -old.amount END ELSE 0 END
+          + CASE WHEN record.id = ? THEN ? ELSE 0 END, 2)
+        FROM transactions AS old
+        WHERE ${affected}`,
+      [account_id, type === 'expense' ? -amount : amount, ...params]),
+      prepare(`UPDATE transactions SET amount = ?,
+          category = CASE WHEN type = ? AND scope = ? THEN category ELSE ? END,
+          type = ?, scope = ?, expense_group = ?, notes = ?, date = ?, account_id = ?
+        WHERE id = ?`,
+      [amount, type, scope, category, type, scope, normalizeExpenseGroup(type, expense_group, scope), notes, date, account_id, id]),
+    ],
+    after: (claim) => [entry, { table: 'current_money', where: `record.id IN (${idsInAuditBefore('current_money')})`, params: [claim] }],
   });
   return toWriteResult(result);
 }
@@ -411,7 +444,7 @@ async function completeScheduledItem(table, id, { date, scope, account_id = null
     ? expectedMoneySelectors('?', [id])
     : [{ table, where: 'record.id = ?', params: [id] }];
   const balances = balanceRows(account_id);
-  const result = await recordEntry({
+  const [result] = await recordEntry({
     operation: 'completion',
     guard: { where: `EXISTS (SELECT 1 FROM ${table} WHERE id = ?)`, params: [id] },
     table,

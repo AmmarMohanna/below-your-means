@@ -60,11 +60,17 @@
 .reminderActions button { min-height: 44px; padding: 0 9px; color: var(--tint-strong); border: none; background: none; font-size: 14px; font-weight: 550; }
 .reminderActions button:last-child { background: var(--tint); color: white; border-radius: 12px; padding: 0 14px; }
 .reminderActions button:disabled { opacity: .5; }
-.suggestions { border-radius: 12px; overflow: hidden; background: var(--tint-soft); }
-.suggestions button { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: 9px; text-align: left; width: 100%; padding: 8px 11px; min-height: 46px; background: transparent; border: 0; color: var(--label); overflow-wrap: anywhere; }
-.suggestions button + button { border-top: 1px solid var(--separator); }
-.suggestions button:focus-visible { outline-offset: -2px; }
-.suggestions svg, .suggestions small { color: var(--tint-strong); }
+
+.editDialog { margin: auto; width: min(460px, calc(100% - 24px)); max-width: none; max-height: 92dvh; border: 0; border-radius: var(--radius-group); color: var(--label); box-shadow: var(--shadow-float); overscroll-behavior: contain; }
+.editDialog::backdrop { background: rgb(8 35 27 / 42%); }
+.editDialog .entryCard { gap: 6px; }
+.editHeader, .editDate { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.editHeader h2 { font-size: 20px; }
+.editDate { margin-bottom: 4px; font-weight: 500; }
+.editDate input { min-height: 44px; border: 0; border-radius: var(--radius-control); background: var(--fill); padding: 6px 10px; }
+.editButton { display: grid; place-items: center; width: 44px; height: 44px; margin-inline: -6px -10px; border: 0; border-radius: 50%; background: transparent; color: var(--tint); }
+.editButton:disabled { opacity: .5; }
+.editDialog .entryChoices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr)); }
 
 /* ── Entries list ── */
 .daySection { margin-top: 14px; min-width: 0; }
@@ -87,7 +93,7 @@
 .dayTotals { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; color: var(--label-2); font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .dayTotal { white-space: nowrap; }
 .transactionList { padding-left: 16px; border-radius: var(--radius-group); background: var(--group); }
-.transactionCard { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 56px; padding: 8px 16px 8px 0; }
+.transactionCard { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; min-height: 56px; padding: 8px 16px 8px 0; }
 .transactionCard + .transactionCard { border-top: .5px solid var(--separator); }
 .selecting { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; }
 .selectedRow { background: transparent; }
